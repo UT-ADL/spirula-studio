@@ -1,6 +1,6 @@
 // Local patch (gsplat_tartu #93): the road clamp, --road-slab <file>.
 //
-// The file (gsplat_tartu pipeline/road_slab.py) is a grid of carriageway
+// The file (road_slab step of the gsplat_tartu pipeline) is a grid of carriageway
 // cells, each with the road height and the road normal, in the dataset frame.
 // After every optimizer + densify pass, each splat whose centre lies within
 // +-road_slab_half (m, vertical) of its cell's height gets: opacity at least

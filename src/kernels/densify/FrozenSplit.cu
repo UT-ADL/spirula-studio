@@ -22,7 +22,7 @@
 // split along one axis becomes pitch p/2 with sigma 0.6 x 0.7 p = 0.84 x p/2
 // on that axis: no more light passes than before (1.4 % worst point); mixed
 // tilings (random subsets split up to four times) stay under 2 %
-// (ext/spirula_roaddyn/tests/light_split.py, worst 1.76 %). With 0.5 (exact
+// (tools/tartu/light_split.py, worst 1.76 %). With 0.5 (exact
 // cover of a half tile) the junctions between split and unsplit rows let up
 // to 6.6 % through.
 #include <algorithm>

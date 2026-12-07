@@ -1200,8 +1200,8 @@ void TrainerSession::setup_region() {
     log(lfmt(lmsg::region_applied, {prog.num_nodes(), cfg.roi_outside_weight}));
 }
 
-// Local patch (gsplat_tartu #93): reads the --road-slab file (pipeline/road_slab.py
-// of gsplat_tartu) into the engine; returns the log line, empty when off.
+// Local patch (gsplat_tartu #93): reads the --road-slab file (written by the
+// road_slab step of the gsplat_tartu pipeline) into the engine; returns the log line, empty when off.
 static std::string setup_road_slab(const TrainConfig& cfg, const ParsedDataset& ds) {
     RoadSlabParams p;
     if (cfg.road_slab.empty()) { engine_set_road_slab(p, nullptr); return ""; }

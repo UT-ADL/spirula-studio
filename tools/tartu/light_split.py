@@ -1,6 +1,7 @@
-"""roaddyn.patch split factors (kernels/densify/FrozenSplit.cu: child long size 0.6 x parent's, centres +- parent long
-size / 2.8 along the long axis): light passed straight down through a sheet of held seeds, opacity 0.99, alpha =
-min(0.99, o g) cut below 1/255 (as pipeline/road_seed.py sheet_light).
+"""Split factors of the held-row split (--init-ply-frozen-split, src/kernels/densify/FrozenSplit.cu: child long
+size 0.6 x parent's, centres +- parent long size / 2.8 along the long axis): light passed straight down through a
+sheet of held seeds, opacity 0.99, alpha = min(0.99, o g) cut below 1/255 (as sheet_light of the road_seed step of
+the gsplat_tartu pipeline).
 1. Uniform tiling (pitch 1, sigma 0.7): every row split 1-4 times -> worst point must stay <= the unsplit sheet (1.37 %).
 2. Mixed tilings: in each of 4 rounds every row splits with probability 0.5 (8 random trials) -> worst point <= 2 %.
 3. For reference: the exact half-tile cover (0.5, 1/2.8) and other factors (printed, not asserted).
