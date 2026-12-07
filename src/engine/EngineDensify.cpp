@@ -210,12 +210,16 @@ static void _refine_stats(int64_t n, const DensifyConfig& cfg, float split_opaci
 
 // Local patch (gsplat_tartu #98 DR1): which held rows split this refine step.
 // w = the draw weights (lane 0) of rows [0, n_before) as they were before the
-// free relocation; free_draws = free split sources drawn this step. The bar is
-// the free_draws-th largest positive free score (or the top_fraction quantile
-// of them); a held row splits when its weight reaches the bar, its smaller
-// in-plane size exceeds 2 x min_width, and it is among the highest-weight rows
-// allowed by the room (held cap, store) and the per-step split budget
-// (max_split_fraction of the held rows, the free splats' own rule).
+// free relocation; free_draws = free split sources drawn this step.
+// top_fraction 0 (DR1): the bar is the free_draws-th largest positive free
+// score; a held row splits when its weight reaches the bar.
+// top_fraction F > 0 (roaddyn2, run B, "relaxed rule"): no bar from the free
+// splats; the held rows are ranked among themselves by the same score and the
+// top ceil(F x held rows) split (bar_out = the lowest weight that split).
+// Either way a held row splits only with a positive score and its smaller
+// in-plane size above 2 x min_width, highest weights first, within the room
+// (held cap, store) and the per-step split budget (max_split_fraction of the
+// held rows, the free splats' own rule; with F < max_split_fraction F binds).
 static std::vector<int32_t> _frozen_split_select(const std::vector<float>& w, int64_t n,
                                                  int64_t n_before, int64_t free_draws,
                                                  int64_t N, const DensifyConfig& cfg,
@@ -224,41 +228,55 @@ static std::vector<int32_t> _frozen_split_select(const std::vector<float>& w, in
     std::vector<int32_t> out;
     *bar_out = INFINITY;
     *cand_out = 0;
-    std::vector<float> fw;
-    fw.reserve((size_t)std::max<int64_t>(0, n_before - n));
-    for (int64_t i = n; i < n_before; ++i)
-        if (std::isfinite(w[(size_t)i]) && w[(size_t)i] > 0.0f) fw.push_back(w[(size_t)i]);
-    int64_t k = fs.top_fraction > 0.0f ? (int64_t)std::ceil(fs.top_fraction * (double)fw.size())
-                                       : free_draws;
-    k = std::min<int64_t>(k, (int64_t)fw.size());
-    if (k <= 0) return out;
-    std::nth_element(fw.begin(), fw.begin() + (k - 1), fw.end(), std::greater<float>());
-    const float bar = fw[(size_t)(k - 1)];
-    *bar_out = bar;
+    const bool relaxed = fs.top_fraction > 0.0f;  // roaddyn2: held rows ranked among themselves
+    float bar = 0.0f;
+    if (!relaxed) {
+        std::vector<float> fw;
+        fw.reserve((size_t)std::max<int64_t>(0, n_before - n));
+        for (int64_t i = n; i < n_before; ++i)
+            if (std::isfinite(w[(size_t)i]) && w[(size_t)i] > 0.0f) fw.push_back(w[(size_t)i]);
+        int64_t k = std::min<int64_t>(free_draws, (int64_t)fw.size());
+        if (k <= 0) return out;
+        std::nth_element(fw.begin(), fw.begin() + (k - 1), fw.end(), std::greater<float>());
+        bar = fw[(size_t)(k - 1)];
+        *bar_out = bar;
+    }
     std::vector<float3> sc((size_t)n);
     backend::memcpy_sync(sc.data(), engine().world.scales.data_ptr(), (size_t)n * sizeof(float3),
                          backend::MemcpyKind::DeviceToHost);
+    // roaddyn2: the start log-scales too; the kernel brings a parent back into its start box
+    // before splitting, so its width there (>= the start width) must also exceed 2 x min_width.
+    std::vector<float3> sc0((size_t)n);
+    const float3* d_sc0 = frozen_start_scales();
+    if (!d_sc0) throw std::runtime_error("frozen split: no start block");
+    backend::memcpy_sync(sc0.data(), d_sc0, (size_t)n * sizeof(float3), backend::MemcpyKind::DeviceToHost);
     const float min_log = std::log(2.0f * fs.min_width);
+    auto mid_of = [](const float3& v) {
+        // the middle log-scale = the smaller in-plane size (the thin one is the smallest)
+        return std::max(std::min(v.x, v.y), std::min(std::max(v.x, v.y), v.z));
+    };
     std::vector<std::pair<float, int32_t>> cand;
     for (int64_t i = 0; i < n; ++i) {
         const float wi = w[(size_t)i];
         if (!(std::isfinite(wi) && wi > 0.0f && wi >= bar)) continue;
-        float a = sc[(size_t)i].x, b = sc[(size_t)i].y, c = sc[(size_t)i].z;
-        // the middle log-scale = the smaller in-plane size (the thin one is the smallest)
-        const float mid = std::max(std::min(a, b), std::min(std::max(a, b), c));
+        const float mid = mid_of(sc[(size_t)i]);
         if (!(mid > min_log)) continue;
+        if (!(mid_of(sc0[(size_t)i]) > min_log)) continue;
         cand.push_back({wi, (int32_t)i});
     }
     *cand_out = (int64_t)cand.size();
     int64_t room = std::min<int64_t>(fs.cap - n, engine().max_num_splats - N);
     if (cfg.max_split_fraction < 1.0f)
         room = std::min<int64_t>(room, std::max<int64_t>(1, (int64_t)(cfg.max_split_fraction * (float)n)));
+    if (relaxed)  // roaddyn2: the top F of the held rows (count of all held rows, not of the candidates)
+        room = std::min<int64_t>(room, (int64_t)std::ceil((double)fs.top_fraction * (double)n));
     const int64_t K = std::max<int64_t>(0, std::min<int64_t>(room, (int64_t)cand.size()));
     if (K == 0) return out;
     std::partial_sort(cand.begin(), cand.begin() + K, cand.end(),
                       [](const auto& x, const auto& y) { return x.first > y.first || (x.first == y.first && x.second < y.second); });
     out.reserve((size_t)K);
     for (int64_t j = 0; j < K; ++j) out.push_back(cand[(size_t)j].second);
+    if (relaxed) *bar_out = cand[(size_t)(K - 1)].first;
     return out;
 }
 

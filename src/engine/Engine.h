@@ -109,7 +109,10 @@ void frozen_inplane_restore(int64_t n, int64_t stride, const void* copy, float3*
 // while its smaller in-plane size exceeds 2 x min_width. Splits happen at
 // refine steps < until. top_fraction 0 = a held row splits when its densify
 // score reaches the bar of the free splats drawn as split sources in the same
-// refine step; > 0 = the bar is that top fraction of the free splats' scores.
+// refine step; F > 0 (roaddyn2) = the held rows are ranked among themselves by
+// that score and the top ceil(F x held rows) split, no bar from the free splats.
+// Split parents are first brought back into their start box (roaddyn2, see
+// FrozenSplit.cu), so children never start larger than their parent's start.
 // engine_freeze_rows resets it to off.
 struct FrozenSplitSettings {
     bool on = false;
@@ -122,6 +125,8 @@ struct FrozenSplitSettings {
 };
 void engine_set_frozen_split(bool on, float min_width, int until, int64_t cap, float top_fraction);
 const FrozenSplitSettings& frozen_split_settings();
+// roaddyn2: the start log-scales of the held rows [0, frozen_rows()) on the device.
+const float3* frozen_start_scales();
 // The free rows' growth ceiling: max_rows - (cap - held rows) while splitting
 // is on (so free rows never take the held rows' reserve), else max_rows.
 int64_t frozen_split_free_cap(int64_t max_rows);

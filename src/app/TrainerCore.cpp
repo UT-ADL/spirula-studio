@@ -1863,7 +1863,8 @@ void TrainerSession::setup_engine_steps() {
             std::to_string(cfg.frozen_split_cap) + " held, free budget " +
             std::to_string((long long)cfg.cap_max - (long long)cfg.frozen_split_cap) +
             "; bar " + (cfg.frozen_split_top_fraction > 0.0f
-                            ? "top " + std::to_string(cfg.frozen_split_top_fraction) + " of free scores"
+                            ? "none; top " + std::to_string(cfg.frozen_split_top_fraction) +
+                                  " of the held rows by score split each refine step"
                             : std::string("free splats' split bar of the step")));
     }
 

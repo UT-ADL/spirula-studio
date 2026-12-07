@@ -2708,8 +2708,8 @@ SS_MSG_EN(frozen_split_until, "Last step of held splits");
 SS_MSG_EN(frozen_split_until_help, "Held splats split only at refine steps before this step.");
 SS_MSG_EN(frozen_split_cap, "Most held splats");
 SS_MSG_EN(frozen_split_cap_help, "Held splats never grow past this count; cap_max minus this is the free splats' budget.");
-SS_MSG_EN(frozen_split_top_fraction, "Held split bar (top fraction of free scores)");
-SS_MSG_EN(frozen_split_top_fraction_help, "0: the bar is the score of the free splats drawn as split sources in the same refine step; above 0: the score of that top fraction of the free splats.");
+SS_MSG_EN(frozen_split_top_fraction, "Held split share per refine step");
+SS_MSG_EN(frozen_split_top_fraction_help, "0: held splats split at the free splats' split bar. F > 0: at each refine step the top F of held splats by score split.");
 
 SS_MSG(partition,
     EN("Partition file"), JA("分割ファイル"), ZH_HANS("分区文件"), ZH_HANT("分區檔案"),
