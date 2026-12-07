@@ -2,8 +2,8 @@
 
 This fork adds a held road layer to `spirula train` for street-level driving
 captures (the Tartu city model of the University of Tartu Autonomous Driving
-Lab). Base: upstream commit `2a04de6` ("keep preview resource bounded for dense
-point clouds (#410)"). All new options are off by default; without them the
+Lab). Base: upstream commit `ba5be55f` ("hdr training dynamic range
+improvements"). All new options are off by default; without them the
 trainer runs the upstream code path. CUDA backend only, 3DGS primitives only.
 Comments in the code that say "local patch (gsplat_tartu #NN)" refer to issues
 of our own project.
@@ -31,7 +31,7 @@ Side branches (not part of `tartu`, kept for the record):
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `--init-ply-frozen` | false | hold the rows read from `--init-ply` (rows [0, n)): geometry and opacity are restored after every step, they are never pruned, relocated, split or noised; colour trains. Refused without `--init-ply`, with `--resume`, with `--use-revised-densification false`, on Vulkan, or when the PLY has `--cap-max` rows or more |
+| `--init-ply-frozen` | false | hold the rows read from `--init-ply` (rows [0, n)): geometry and opacity are restored after every step, they are never pruned, relocated, split or noised; colour trains. Refused without `--init-ply`, with `--resume`, on Vulkan, or when the PLY has `--cap-max` rows or more |
 | `--road-slab <file>` | none | road grid file (format below); turns the road clamp on |
 | `--road-slab-half <m>` | 0.10 | centres within this vertical distance of the cell's road height are in the slab |
 | `--road-slab-thickness <m>` | 0.01 | largest thinnest scale of a slab splat |
