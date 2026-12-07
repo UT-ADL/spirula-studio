@@ -1160,6 +1160,40 @@ void TrainerSession::setup_region() {
     log(lfmt(lmsg::region_applied, {prog.num_nodes(), cfg.roi_outside_weight}));
 }
 
+// Local patch (gsplat_tartu #93): reads the --road-slab file (pipeline/road_slab.py
+// of gsplat_tartu) into the engine; returns the log line, empty when off.
+static std::string setup_road_slab(const TrainConfig& cfg, const ParsedDataset& ds) {
+    RoadSlabParams p;
+    if (cfg.road_slab.empty()) { engine_set_road_slab(p, nullptr); return ""; }
+#ifdef SS_BACKEND_VULKAN
+    throw std::runtime_error("--road-slab is patched for the CUDA backend only");
+#endif
+    if (cfg.primitive != "3dgs") throw std::runtime_error("--road-slab needs --primitive 3dgs");
+    if (!(cfg.road_slab_half > 0 && cfg.road_slab_thickness > 0 && cfg.road_slab_opacity > 0 &&
+          cfg.road_slab_opacity < 1))
+        throw std::runtime_error("--road-slab needs half > 0, thickness > 0, 0 < opacity < 1");
+    FILE* f = std::fopen(cfg.road_slab.c_str(), "rb");
+    char magic[8] = {};
+    int32_t n[2] = {0, 0};
+    double g[6] = {};
+    bool ok = f && std::fread(magic, 1, 8, f) == 8 && std::memcmp(magic, "RSLAB01", 8) == 0 &&
+              std::fread(n, 4, 2, f) == 2 && std::fread(g, 8, 6, f) == 6 && n[0] > 0 && n[1] > 0;
+    std::vector<float> cells(ok ? (size_t)n[0] * n[1] * 4 : 0);
+    ok = ok && std::fread(cells.data(), 4, cells.size(), f) == cells.size();
+    if (f) std::fclose(f);
+    if (!ok) throw std::runtime_error(cfg.road_slab + ": not a road slab file");
+    p.nx = n[0]; p.ny = n[1]; p.x0 = g[0]; p.y0 = g[1]; p.cell = g[2];
+    for (int k = 0; k < 3; k++) p.center[k] = ds.center[k];
+    p.scale = cfg.relative_scale.value_or(1.0f);
+    p.half = cfg.road_slab_half; p.opacity = cfg.road_slab_opacity;
+    p.thickness = cfg.road_slab_thickness;
+    engine_set_road_slab(p, cells.data());
+    return "road_slab: " + cfg.road_slab + ", " + std::to_string(p.nx) + " x " +
+           std::to_string(p.ny) + " cells of " + std::to_string(p.cell) + " m; half " +
+           std::to_string(p.half) + " m, opacity >= " + std::to_string(p.opacity) +
+           ", thickness <= " + std::to_string(p.thickness) + " m";
+}
+
 void TrainerSession::check_config() {
     if (std::string what = train_config_error(cfg); !what.empty())
         throw std::runtime_error(what);
@@ -1637,6 +1671,7 @@ void TrainerSession::setup_engine_steps() {
     // Binning granularity for the splat-tile intersection (0 = automatic).
     engine_set_bin_tile_size(cfg.bin_tile_size);
     setup_region();
+    if (std::string m = setup_road_slab(cfg, ds); !m.empty()) log(m);  // local patch (gsplat_tartu #93)
     // Pixels showing only what lies outside the region train nothing the
     // merge keeps, and pull splats in front of the camera to explain them.
     if (roi && cfg.roi_mask_pixels) {

@@ -63,6 +63,16 @@ void set_data_3dgs(
     int sb_lobes
 );
 
+// Local patch (gsplat_tartu #93, kernels/densify/RoadSlab.cu): the road clamp.
+// cells [ny][nx][4] = road height, normal (dataset frame; NaN height = not road),
+// copied now; nx = 0 turns it off. Apply after every optimizer + densify pass.
+struct RoadSlabParams {
+    int nx = 0, ny = 0;
+    double x0 = 0, y0 = 0, cell = 1, center[3] = {0, 0, 0}, scale = 1;
+    float half = 0, opacity = 0, thickness = 0;
+};
+void engine_set_road_slab(const RoadSlabParams& p, const float* cells);
+void engine_apply_road_slab();
 // Local patch (gsplat_tartu #87, core/FrozenRows.h): hold the geometry and
 // opacity of rows [0, n) fixed. Call after set_data_3dgs; it copies those rows
 // as they are now. n = 0 releases the copy.
