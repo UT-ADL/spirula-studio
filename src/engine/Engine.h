@@ -73,6 +73,7 @@ struct RoadSlabParams {
 };
 void engine_set_road_slab(const RoadSlabParams& p, const float* cells);
 void engine_apply_road_slab();
+
 // Local patch (gsplat_tartu #87, core/FrozenRows.h): hold the geometry and
 // opacity of rows [0, n) fixed. Call after set_data_3dgs; it copies those rows
 // as they are now. n = 0 releases the copy.

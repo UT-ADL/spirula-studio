@@ -328,9 +328,9 @@ static void _engine_step_optim_and_densify(
         num_added = engine_densify_step(step, max_steps, cfg.densify);
     }
     engine_apply_road_slab();  // local patch (gsplat_tartu #93); no-op without --road-slab
-    // Local patch (gsplat_tartu #87): undo whatever the optimizer, the
-    // regularisers, the clip, the noise or the opacity decay did to the
-    // frozen --init-ply rows. Their colour keeps its update.
+    // Local patch (gsplat_tartu #87/#93): undo whatever the optimizer, the
+    // regularisers, the clip, the noise or the opacity decay did to the held
+    // --init-ply rows (the road seeds). Their colour keeps its update.
     engine_restore_frozen_rows();
     engine().fwd.accum_weight = DeviceVector<float>();
     engine().fwd.accum_mode = DensifyAccumMode::None;

@@ -2427,6 +2427,7 @@ SS_MSG_EN(road_slab_thickness, "Road slab splat thickness (m)");
 SS_MSG_EN(road_slab_thickness_help, "Largest thinnest scale of a splat in the road slab.");
 SS_MSG_EN(road_slab_opacity, "Road slab opacity floor");
 SS_MSG_EN(road_slab_opacity_help, "Smallest opacity of a splat in the road slab.");
+
 // Local patch (gsplat_tartu #87), English only.
 SS_MSG_EN(init_ply_frozen, "Hold the PLY's splats fixed");
 SS_MSG_EN(init_ply_frozen_help,

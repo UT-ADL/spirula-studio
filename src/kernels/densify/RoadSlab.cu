@@ -22,6 +22,7 @@
 #include "engine/Engine.h"
 #include "engine/EngineState.h"
 #include "backend/api/BackendRuntime.h"
+#include "core/FrozenRows.h"
 
 namespace {
 
@@ -54,9 +55,9 @@ __global__ void road_slab_kernel(int64_t n, const float4* __restrict__ cells, in
                                  float half, float floor_logit, float max_log_scale,
                                  const float3* __restrict__ means, float4* quats, float3* scales,
                                  float* opac, NonShQuantState qs, float4* g1q, float3* g1s,
-                                 float* g1o) {
+                                 float* g1o, int64_t n_frozen) {
     const int64_t i = blockIdx.x * (int64_t)blockDim.x + threadIdx.x;
-    if (i >= n) return;
+    if (i >= n || i < n_frozen) return;  // v2: held seed rows are restored, not clamped
     const float3 m = means[i];
     const float x = m.x * inv_scale + c.x, y = m.y * inv_scale + c.y, z = m.z * inv_scale + c.z;
     const int q = (int)floorf((x - x0) * inv_cell), r = (int)floorf((y - y0) * inv_cell);
@@ -140,6 +141,6 @@ void engine_apply_road_slab() {
         (float)(1.0 / g_p.scale), g_p.half, logf(g_p.opacity / (1.0f - g_p.opacity)),
         logf(g_p.thickness * (float)g_p.scale), w.means.data_ptr(), w.quats.data_ptr(),
         w.scales.data_ptr(), w.opacities.data_ptr(), qs, o.g1_quats.data_ptr(),
-        o.g1_scales.data_ptr(), o.g1_opacities.data_ptr());
+        o.g1_scales.data_ptr(), o.g1_opacities.data_ptr(), frozen_rows());
     CHECK_DEVICE_ERROR(cudaGetLastError());
 }
