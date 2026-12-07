@@ -2074,7 +2074,14 @@ SeedSplats TrainerSession::seed_world(const ColorResolution& color) {
     const std::string ply = find_splat_ply(cfg.init_ply).first;
     SeedSplats s = seed_splats_from_ply(ply, cfg, color);
     const int64_t from_ply = s.num;
-    if (cfg.init_ply_frozen) s.num_frozen = from_ply;  // local patch (gsplat_tartu #87)
+    if (cfg.init_ply_frozen) {  // local patch (gsplat_tartu #87, #93 v2)
+        // Over cap_max the reader keeps the most opaque rows in another order;
+        // the held rows must be the PLY's rows in file order, all of them.
+        if (from_ply >= (int64_t)cfg.cap_max)
+            throw std::runtime_error("--init-ply-frozen needs --cap-max above the PLY's " +
+                                     std::to_string(from_ply) + " rows");
+        s.num_frozen = from_ply;
+    }
     if (cfg.init_ply_add_points) append_point_seeds(s, ds.points, cfg, color, &post);
     log(lfmt(lmsg::seeded_from_ply,
              {ply, (long long)from_ply, (long long)(s.num - from_ply)}));
