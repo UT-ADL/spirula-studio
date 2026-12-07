@@ -21,6 +21,7 @@ void engine_reset() {
     // the underlying device memory. Pool buffer keys will be re-acquired
     // (and resized) by the next scene's engine_* init calls.
     engine_freeze_rows(0);  // local patch (gsplat_tartu #87)
+    engine_road_rows(0, 0.0f);
     engine() = EngineState{};
     engine_scenes_forget();
     freeAllDeviceMemory();

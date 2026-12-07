@@ -11,6 +11,7 @@
 #include "checkpoint/StagedFiles.h"
 #include "core/CheckpointIO.h"
 #include "core/HostMemory.h"
+#include "core/RoadRows.h"
 
 #include <algorithm>
 #include <cmath>
@@ -158,6 +159,7 @@ struct CheckpointData {
     size_t means = kNoRange, quats = kNoRange, scales = kNoRange, opacity = kNoRange, dc = kNoRange;
     size_t sh = kNoRange, values = kNoRange, bounds = kNoRange;
     size_t bg = kNoRange, matrix = kNoRange, bg_count = 0;
+    size_t road = kNoRange;  // local patch (gsplat_tartu #87): road flags, [splats] uint8
 
     int64_t chunk_rows() const {
         // Both quantization layouts restart on a 256-splat boundary.
@@ -243,6 +245,7 @@ static Capture describe_checkpoint(bool full) {
     d.scales = capture.view(s.world.scales.data_ptr(), n);
     d.opacity = capture.view(s.world.opacities.data_ptr(), n);
     d.dc = capture.view(s.world.features_dc.data_ptr(), n);
+    if (road_rows().flag) d.road = capture.view(road_rows().flag, n);
     d.quant = k > 0 && s.world.sh_value_quantize_enabled();
     d.sh_bits = s.world.sh_value_bits;
     if (d.quant) {
@@ -323,7 +326,7 @@ static void write_ply(std::ostream& ply, const CheckpointData& d,
     std::vector<float3> h_means, h_scales, h_dc, h_sh;
     std::vector<float4> h_quats;
     std::vector<float> h_opacity, buf(max_rows * row_floats), writing(device ? buf.size() : 0);
-    std::vector<uint8_t> h_values;
+    std::vector<uint8_t> h_values, h_road;
     std::vector<float2> h_limits;
     std::vector<int64_t> indices(max_rows);
     std::future<void> pending;
@@ -338,6 +341,8 @@ static void write_ply(std::ostream& ply, const CheckpointData& d,
         const auto* scales = view(h_scales, d.scales, first, n);
         const auto* opacity = view(h_opacity, d.opacity, first, n);
         const auto* dc = view(h_dc, d.dc, first, n);
+        // Local patch (gsplat_tartu #87): a road row is written with nx = 1.
+        const uint8_t* road = d.road == kNoRange ? nullptr : view(h_road, d.road, first, n);
         const uint8_t* values = nullptr;
         const float2* limits = nullptr;
         const float3* sh = nullptr;
@@ -387,6 +392,7 @@ static void write_ply(std::ostream& ply, const CheckpointData& d,
                 float* row = buf.data() + size_t(r)*row_floats;
                 std::copy(mean, mean+3, row);
                 std::fill(row+3, row+6, 0.f);
+                if (road && road[i]) row[3] = 1.f;
                 row[6] = dc[i].x; row[7] = dc[i].y; row[8] = dc[i].z;
                 if (K) spirula::splat_ply_put_rest(rest.data(), basis, row+9);
                 int p = 9+3*K;

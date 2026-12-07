@@ -331,6 +331,7 @@ static void _engine_step_optim_and_densify(
     // regularisers, the clip, the noise or the opacity decay did to the
     // frozen --init-ply rows. Their colour keeps its update.
     engine_restore_frozen_rows();
+    engine_restore_road_rows();
     engine().fwd.accum_weight = DeviceVector<float>();
     engine().fwd.accum_mode = DensifyAccumMode::None;
 

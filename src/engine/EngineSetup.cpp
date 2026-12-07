@@ -5,6 +5,8 @@
 #include "engine/EngineInternal.h"
 #include "engine/EngineState.h"
 #include "core/FrozenRows.h"
+#include "core/RoadRows.h"
+#include <cmath>
 
 #include <stdexcept>
 
@@ -110,6 +112,51 @@ void engine_freeze_rows(int64_t n) {
 void engine_restore_frozen_rows() {
     if (frozen_rows() > 0 && g_frozen_copy)
         _frozen_transfer(frozen_rows(), /*to_copy=*/false);
+}
+
+// Local patch (gsplat_tartu #87): road flags and stored geometry, sized for
+// the whole splat store (max_num_splats; the store is never reallocated).
+void engine_road_rows(int64_t n, float min_scale) {
+    RoadRows& r = road_rows();
+    for (void* p : {(void*)r.flag, (void*)r.means, (void*)r.quats, (void*)r.scales, (void*)r.opacs})
+        if (p) backend::device_free(p);
+    r = RoadRows{};
+    if (n <= 0) return;
+    auto& e = engine();
+    if (!e.world.initialized || n > e.cur_num_splats)
+        throw std::runtime_error("engine_road_rows: " + std::to_string(n) +
+                                 " rows asked, the splat store holds " +
+                                 std::to_string(e.cur_num_splats));
+    const int64_t cap = e.max_num_splats;
+    auto alloc = [&](size_t bytes) {
+        void* p = backend::device_malloc(bytes);
+        if (!p) backend::throw_out_of_memory(bytes, "road rows");
+        return p;
+    };
+    RoadRows t;
+    t.cap = cap;
+    t.flag = (uint8_t*)alloc((size_t)cap);
+    t.means = (float*)alloc((size_t)cap * 3 * sizeof(float));
+    t.quats = (float*)alloc((size_t)cap * 4 * sizeof(float));
+    t.scales = (float*)alloc((size_t)cap * 3 * sizeof(float));
+    t.opacs = (float*)alloc((size_t)cap * sizeof(float));
+    t.min_log_scale = min_scale > 0.0f ? std::log(min_scale) : -1e30f;
+    backend::memset_sync(t.flag, 0, (size_t)cap);
+    backend::memset_sync(t.flag, 1, (size_t)n);
+    using K = backend::MemcpyKind;
+    backend::memcpy_sync(t.means, e.world.means.data_ptr(), (size_t)n * 12, K::DeviceToDevice);
+    backend::memcpy_sync(t.quats, e.world.quats.data_ptr(), (size_t)n * 16, K::DeviceToDevice);
+    backend::memcpy_sync(t.scales, e.world.scales.data_ptr(), (size_t)n * 12, K::DeviceToDevice);
+    backend::memcpy_sync(t.opacs, e.world.opacities.data_ptr(), (size_t)n * 4, K::DeviceToDevice);
+    r = t;
+}
+
+void engine_restore_road_rows() {
+    const RoadRows& r = road_rows();
+    if (!r.flag) return;
+    auto& w = engine().world;
+    road_rows_restore(engine().cur_num_splats, r, w.means.data_ptr(), w.quats.data_ptr(),
+                      w.scales.data_ptr(), w.opacities.data_ptr());
 }
 
 void engine_set_region(TorchTensorView program, TorchTensorView field_bvh,

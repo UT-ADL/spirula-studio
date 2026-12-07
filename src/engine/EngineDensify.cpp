@@ -5,6 +5,7 @@
 #include "engine/EngineInternal.h"
 #include "engine/EngineState.h"
 #include "core/Env.h"
+#include "core/RoadRows.h"
 
 #include <algorithm>
 #include <cmath>
@@ -735,6 +736,12 @@ int engine_densify_step(int step, int max_steps, const DensifyConfig& cfg) {
                      (long long)stats.dead_stale, (long long)num_relocated, num_added,
                      stats.alpha_p10, stats.alpha_p50, stats.alpha_p90, stats.low05, stats.marginal,
                      stats.floor, stats.under_floor, stats.draw_under_floor);
+    // Local patch (gsplat_tartu #87): road rows after this refine step.
+    if (do_densify && road_rows().flag != nullptr)
+        std::fprintf(stderr, "[road] step=%d rows=%lld road_rows=%lld relocated=%lld added=%d\n",
+                     step, (long long)(cur_num_splats + num_added),
+                     (long long)road_rows_count(cur_num_splats + num_added, road_rows()),
+                     (long long)num_relocated, num_added);
     if (do_densify) {
         engine().optim.last_num_dead      = num_dead;
         engine().optim.last_num_relocated = num_relocated;

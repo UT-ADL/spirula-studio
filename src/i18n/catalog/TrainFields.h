@@ -2422,6 +2422,12 @@ SS_MSG(init_ply_add_points_help,
 SS_MSG_EN(init_ply_frozen, "Hold the PLY's splats fixed");
 SS_MSG_EN(init_ply_frozen_help,
     "Splats read from init_ply keep their position, rotation, scale and opacity and are never split or relocated; only their colour trains.");
+SS_MSG_EN(init_ply_road, "Keep the PLY's splats opaque and flat");
+SS_MSG_EN(init_ply_road_help,
+    "Splats read from init_ply train only their colour; densification may split them, and both halves stay opaque, flat and on the parent's plane.");
+SS_MSG_EN(road_min_scale, "Smallest road splat to split");
+SS_MSG_EN(road_min_scale_help,
+    "With init_ply_road, a road splat whose largest scale is below this size in metres is not split further.");
 
 SS_MSG(partition,
     EN("Partition file"), JA("分割ファイル"), ZH_HANS("分区文件"), ZH_HANT("分區檔案"),

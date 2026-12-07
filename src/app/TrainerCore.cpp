@@ -442,6 +442,10 @@ SeedSplats seed_splats_from_ply(const std::string& path, const TrainConfig& cfg,
 
     std::vector<int64_t> pick((size_t)src.num);
     std::iota(pick.begin(), pick.end(), (int64_t)0);
+    // Local patch (gsplat_tartu #87): a cut PLY is sorted, not the file's rows.
+    if (cfg.init_ply_road && src.num > cfg.cap_max)
+        throw std::runtime_error(path + ": more splats than --cap-max; --init-ply-road "
+                                 "needs every row (raise --cap-max)");
     if (src.num > cfg.cap_max) {
         // Faintest out first, as checkpoint adaptation does (checkpoint/Adapt.h).
         std::partial_sort(pick.begin(), pick.begin() + cfg.cap_max, pick.end(),
@@ -1181,6 +1185,25 @@ void TrainerSession::check_config() {
         throw std::runtime_error("--init-ply-frozen is patched for the CUDA backend only");
 #endif
     }
+    // Local patch (gsplat_tartu #87): the paths that keep road rows opaque and flat.
+    if (cfg.init_ply_road) {
+        if (cfg.init_ply.empty())
+            throw std::runtime_error("--init-ply-road needs --init-ply");
+        if (cfg.init_ply_frozen)
+            throw std::runtime_error("--init-ply-road and --init-ply-frozen exclude each other");
+        if (!cfg.resume.empty())
+            throw std::runtime_error("--init-ply-road cannot be used with --resume "
+                                     "(a checkpoint does not record the road rows)");
+        if (!cfg.use_revised_densification)
+            throw std::runtime_error("--init-ply-road needs --use-revised-densification true "
+                                     "(the MCMC relocation path is not patched)");
+        if (!cfg.preallocate_splat_tensors)
+            throw std::runtime_error("--init-ply-road needs --preallocate-splat-tensors true "
+                                     "(the road copy is sized for the whole splat store)");
+#ifdef SS_BACKEND_VULKAN
+        throw std::runtime_error("--init-ply-road is patched for the CUDA backend only");
+#endif
+    }
     if (cfg.validation_fraction > 0)
         log(lmsg::warn_validation_unported.get());
     if (cfg.progressive_resolution) resolution_setpoints(cfg);
@@ -1630,6 +1653,11 @@ void TrainerSession::setup_engine_steps() {
                   cfg.sb_lobes);
     // Local patch (gsplat_tartu #87): copy the --init-ply rows to hold them.
     engine_freeze_rows(seed.num_frozen);
+    engine_road_rows(seed.num_road, cfg.road_min_scale);
+    if (seed.num_road > 0)
+        log("init_ply_road: " + std::to_string(seed.num_road) +
+            " road splats; colour trains, geometry changes only by splits (smallest split " +
+            std::to_string(cfg.road_min_scale) + " m)");
     if (seed.num_frozen > 0)
         log("init_ply_frozen: holding the geometry and opacity of the first " +
             std::to_string(seed.num_frozen) + " splats fixed; their colour trains");
@@ -1897,6 +1925,7 @@ SeedSplats TrainerSession::seed_world(const ColorResolution& color) {
     SeedSplats s = seed_splats_from_ply(ply, cfg, color);
     const int64_t from_ply = s.num;
     if (cfg.init_ply_frozen) s.num_frozen = from_ply;  // local patch (gsplat_tartu #87)
+    if (cfg.init_ply_road) s.num_road = from_ply;
     if (cfg.init_ply_add_points) append_point_seeds(s, ds.points, cfg, color, &post);
     log(lfmt(lmsg::seeded_from_ply,
              {ply, (long long)from_ply, (long long)(s.num - from_ply)}));

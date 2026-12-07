@@ -4,6 +4,7 @@
 
 #include "kernels/densify/DensifyInternal.cuh"
 #include "core/FrozenRows.h"
+#include "core/RoadRows.h"
 
 // ================
 // Quantile / Median Normalization
@@ -296,6 +297,7 @@ __global__ void compute_efraimidis_spirakis_weight_kernel(
     const float* oversize_accum,   // [numel]; null draws on `weights` alone
     float oversize_blend,
     int64_t n_frozen,  // local patch (gsplat_tartu #87): rows [0, n_frozen) are never drawn
+    RoadRows road,     // local patch (gsplat_tartu #87): road rows under the size limit are not drawn
     float* out_weights,
     int32_t* num_eligible  // null to skip counting
 ) {
@@ -322,6 +324,9 @@ __global__ void compute_efraimidis_spirakis_weight_kernel(
     if (floor_opacities != nullptr && !(floor_opacities[idx] >= floor_logit))
         w = 0.0f;
     if (idx < n_frozen)
+        w = 0.0f;
+    if (road.flag != nullptr && road.flag[idx] &&
+        !(fmaxf(fmaxf(road.scales[3*idx], road.scales[3*idx+1]), road.scales[3*idx+2]) >= road.min_log_scale))
         w = 0.0f;
     out_weights[idx] = w;
     // Strictly negative: a positive weight the mask admits. -0.0 is not one.
@@ -376,6 +381,7 @@ int32_t* weighted_sample_without_replacement_internal(
         oversize_accum,
         oversize_blend,
         frozen_rows(),
+        road_rows(),
         sorting_values,
         d_eligible
     );

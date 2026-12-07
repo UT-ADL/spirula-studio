@@ -70,6 +70,13 @@ void engine_freeze_rows(int64_t n);
 // Writes the copy back; run after every optimizer + densify pass.
 void engine_restore_frozen_rows();
 
+// Local patch (gsplat_tartu #87, core/RoadRows.h): flag rows [0, n) as road
+// rows and copy their geometry as it is now; call after set_data_3dgs.
+// min_scale (m): a road row smaller than that is not split. n = 0 releases.
+void engine_road_rows(int64_t n, float min_scale);
+// Writes the stored geometry back into flagged rows; after every pass.
+void engine_restore_road_rows();
+
 // The region the run may grow in (data/RegionProgram.h): program [n, 6, 4],
 // field nodes [m, 8] and seeds [k, 4], a camera field (labels = index) for
 // normals, sample pattern [s, 4]; copied now. Empty program clears it.

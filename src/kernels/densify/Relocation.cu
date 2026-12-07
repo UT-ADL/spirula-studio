@@ -5,6 +5,7 @@
 #include "kernels/densify/DensifyQuantCopy.cuh"
 #include "kernels/densify/DensifyInternal.cuh"
 #include "core/FrozenRows.h"
+#include "core/RoadRows.h"
 
 #include <algorithm>
 
@@ -33,7 +34,8 @@ __global__ void relocate_with_long_axis_split_kernel(
     int32_t* __restrict__ bias_correction_steps,
     uint32_t* __restrict__ visit_counters,
     float* __restrict__ max_weight,
-    float4* __restrict__ projective_state, float* __restrict__ projective_information
+    float4* __restrict__ projective_state, float* __restrict__ projective_information,
+    RoadRows road  // local patch (gsplat_tartu #87)
 ) {
     size_t idx = blockIdx.x * blockDim.x + threadIdx.x;
     if (idx >= num_new_splats)
@@ -42,16 +44,54 @@ __global__ void relocate_with_long_axis_split_kernel(
     int64_t idx_src = src_indices[idx];
     int64_t idx_dst = dst_indices == nullptr ? cur_num_splats + idx : dst_indices[idx];
 
+    // Local patch (gsplat_tartu #87): a road parent splits from its stored copy.
+    const bool road_src = road.flag != nullptr && road.flag[idx_src];
+
     // geometry - long axis split
     float3 mean = means[idx_src], mean_delta;
     float3 scale = scales[idx_src], new_scale;
     float4 quat = quats[idx_src];
     float opac = opacs[idx_src], new_opac;
+    if (road_src) {
+        const int64_t s = idx_src;
+        mean = make_float3(road.means[3*s], road.means[3*s+1], road.means[3*s+2]);
+        scale = make_float3(road.scales[3*s], road.scales[3*s+1], road.scales[3*s+2]);
+        quat = make_float4(road.quats[4*s], road.quats[4*s+1], road.quats[4*s+2], road.quats[4*s+3]);
+        opac = road.opacs[s];
+    }
     SlangDensify::long_axis_split_3dgs(
         split_opacity_k,
         scale, opac, quat,
         &new_scale, &new_opac, &mean_delta
     );
+    if (road_src) {
+        // Opaque and flat: the parent's opacity and thickness, no step off
+        // the parent's plane. The normal is the axis of the smallest scale.
+        new_opac = opac;
+        const int k = (scale.x <= scale.y && scale.x <= scale.z) ? 0
+                    : (scale.y <= scale.z ? 1 : 2);
+        float qn = sqrtf(quat.x*quat.x + quat.y*quat.y + quat.z*quat.z + quat.w*quat.w);
+        qn = qn > 0.0f ? 1.0f / qn : 0.0f;
+        const float w = quat.x*qn, x = quat.y*qn, y = quat.z*qn, z = quat.w*qn;
+        float3 nrm;  // column k of the rotation (projection_utils.slang)
+        if (k == 0) {
+            nrm = make_float3(1.f - 2.f*(y*y + z*z), 2.f*(x*y + w*z), 2.f*(x*z - w*y));
+            new_scale.x = scale.x;
+        } else if (k == 1) {
+            nrm = make_float3(2.f*(x*y - w*z), 1.f - 2.f*(x*x + z*z), 2.f*(y*z + w*x));
+            new_scale.y = scale.y;
+        } else {
+            nrm = make_float3(2.f*(x*z + w*y), 2.f*(y*z - w*x), 1.f - 2.f*(x*x + y*y));
+            new_scale.z = scale.z;
+        }
+        const float nn = nrm.x*nrm.x + nrm.y*nrm.y + nrm.z*nrm.z;
+        if (nn > 0.0f) {
+            const float t = (mean_delta.x*nrm.x + mean_delta.y*nrm.y + mean_delta.z*nrm.z) / nn;
+            mean_delta = make_float3(mean_delta.x - t*nrm.x, mean_delta.y - t*nrm.y,
+                                     mean_delta.z - t*nrm.z);
+        }
+        quats[idx_src] = quat;
+    }
     means[idx_src] = mean - mean_delta;
     means[idx_dst] = mean + mean_delta;
     scales[idx_src] = new_scale;
@@ -61,9 +101,29 @@ __global__ void relocate_with_long_axis_split_kernel(
     quats[idx_dst] = quat;
     // Both halves keep the parent's peak weight, scaled as alpha is.
     if (max_weight) {
-        float w = max_weight[idx_src] * sigmoid(new_opac) / fmaxf(sigmoid(opac), 1e-12f);
+        float w = road_src ? max_weight[idx_src]
+                           : max_weight[idx_src] * sigmoid(new_opac) / fmaxf(sigmoid(opac), 1e-12f);
         max_weight[idx_src] = w;
         max_weight[idx_dst] = w;
+    }
+
+    // Local patch (gsplat_tartu #87): the child inherits the flag; both
+    // road halves store the split geometry.
+    if (road.flag != nullptr) {
+        road.flag[idx_dst] = road_src ? 1 : 0;
+        if (road_src) {
+            const int64_t ids[2] = {idx_src, idx_dst};
+            for (int h = 0; h < 2; ++h) {
+                const int64_t r = ids[h];
+                const float3 m = means[r];
+                road.means[3*r] = m.x; road.means[3*r+1] = m.y; road.means[3*r+2] = m.z;
+                road.scales[3*r] = new_scale.x; road.scales[3*r+1] = new_scale.y;
+                road.scales[3*r+2] = new_scale.z;
+                road.quats[4*r] = quat.x; road.quats[4*r+1] = quat.y;
+                road.quats[4*r+2] = quat.z; road.quats[4*r+3] = quat.w;
+                road.opacs[r] = new_opac;
+            }
+        }
     }
 
     if (projective_state) {
@@ -193,6 +253,7 @@ __global__ void compute_relocation_mask_kernel(
     const float* __restrict__ max_weight,
     float min_weight,
     int64_t n_frozen,  // local patch (gsplat_tartu #87): rows [0, n_frozen) never die
+    const uint8_t* __restrict__ road_flag,  // local patch (gsplat_tartu #87): road rows never die
     bool* __restrict__ masks,
     int32_t* __restrict__ num_relocate,
     int32_t* __restrict__ relocate_indices
@@ -220,6 +281,7 @@ __global__ void compute_relocation_mask_kernel(
         bool relocate = is_low_opac || !is_finite || is_stale
             || SlangDensify::splat_scale_is_dead(scale);
         if ((int64_t)idx < n_frozen) relocate = false;
+        if (road_flag != nullptr && road_flag[idx]) relocate = false;
 
         masks[idx] = !relocate;
 
@@ -311,6 +373,7 @@ int64_t relocate_splats_with_long_axis_split_tensor(
         max_weight.data_ptr(),
         min_weight,
         frozen_rows(),
+        road_rows().flag,
         mask,
         num_relocate_ptr,
         dst_indices
@@ -357,7 +420,8 @@ int64_t relocate_splats_with_long_axis_split_tensor(
                 non_sh, \
                 densify_accum_buffer.data_ptr(), \
                 bias_correction_steps_ptr, visit_counters.data_ptr(), \
-                max_weight.data_ptr(), projective_state.data_ptr(), projective_information.data_ptr())
+                max_weight.data_ptr(), projective_state.data_ptr(), projective_information.data_ptr(), \
+                road_rows())
         if      (sh_optim_bits == 32) _DENSIFY_LAS_LAUNCH(float3, nullptr, false);
         else if (sh_optim_bits == 8)  _DENSIFY_LAS_LAUNCH(short3, sh_quant_bounds.data_ptr(), sh_bounds_per_splat);
         else if (sh_optim_bits == 4)  _DENSIFY_LAS_LAUNCH(uchar3, sh_quant_bounds.data_ptr(), sh_bounds_per_splat);
@@ -419,7 +483,7 @@ int64_t add_splats_with_long_axis_split_tensor(
     const bool floor = min_split_opacity > 0.0f;
     // Local patch (gsplat_tartu #87): frozen rows draw as zero weight, so
     // past the eligible ones the draw would return them; count and stop there.
-    const bool count_eligible = floor || frozen_rows() > 0;
+    const bool count_eligible = floor || frozen_rows() > 0 || road_rows().flag != nullptr;
     uint32_t num_eligible = 0;
     int32_t* split_indices = weighted_sample_without_replacement_internal(
         cur_num_splats, (float*)weights.data_ptr(),
@@ -449,7 +513,8 @@ int64_t add_splats_with_long_axis_split_tensor(
             non_sh, \
             densify_accum_buffer.data_ptr(), \
             bias_correction_steps_ptr, visit_counters.data_ptr(), \
-            max_weight.data_ptr(), projective_state.data_ptr(), projective_information.data_ptr())
+            max_weight.data_ptr(), projective_state.data_ptr(), projective_information.data_ptr(), \
+            road_rows())
     if      (sh_optim_bits == 32) _DENSIFY_LAS_ADD_LAUNCH(float3, nullptr, false);
     else if (sh_optim_bits == 8)  _DENSIFY_LAS_ADD_LAUNCH(short3, sh_quant_bounds.data_ptr(), sh_bounds_per_splat);
     else if (sh_optim_bits == 4)  _DENSIFY_LAS_ADD_LAUNCH(uchar3, sh_quant_bounds.data_ptr(), sh_bounds_per_splat);

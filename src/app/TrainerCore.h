@@ -101,6 +101,9 @@ struct SeedSplats {
     // Local patch (gsplat_tartu #87): rows [0, num_frozen) are held fixed
     // (--init-ply-frozen); 0 when nothing is.
     int64_t num_frozen = 0;
+    // Local patch (gsplat_tartu #87): rows [0, num_road) start as road rows
+    // (--init-ply-road); 0 when none do.
+    int64_t num_road = 0;
 };
 
 SeedSplats seed_splats(const ColmapPoints3D& pts, const TrainConfig& cfg,
