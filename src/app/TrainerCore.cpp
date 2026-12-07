@@ -41,6 +41,7 @@
 #endif
 
 #include "external/stb_image_write.h"
+#include "core/FrozenRows.h"  // local patch (gsplat_tartu #98)
 
 #include <algorithm>
 #include <climits>
@@ -1215,6 +1216,10 @@ void TrainerSession::check_config() {
         throw std::runtime_error("--init-ply-frozen is patched for the CUDA backend only");
 #endif
     }
+    if (cfg.init_ply_frozen_sh0 && !cfg.init_ply_frozen)  // local patch (gsplat_tartu #98)
+        throw std::runtime_error("--init-ply-frozen-sh0 needs --init-ply-frozen true");
+    if (cfg.init_ply_frozen_sh0 && cfg.sb_lobes > 0)
+        throw std::runtime_error("--init-ply-frozen-sh0 is patched for SH bands only (sb_lobes 0)");
     if (cfg.validation_fraction > 0)
         log(lmsg::warn_validation_unported.get());
     if (cfg.progressive_resolution) resolution_setpoints(cfg);
@@ -1651,6 +1656,12 @@ void TrainerSession::setup_engine_steps() {
     if (cfg.primitive == "2dgs")
         for (int64_t i = 0; i < cap; i++) seed.scales[(size_t)i * 3 + 2] = kSurfelLogScaleZ;
     const int64_t K = ColorBasis{cfg.sh_degree, cfg.sb_lobes}.coeffs();
+    // Local patch (gsplat_tartu #98): held rows start with SH bands 1-3 = 0.
+    if (cfg.init_ply_frozen_sh0 && seed.num_frozen > 0)
+        std::fill(seed.features_sh.begin(),
+                  seed.features_sh.begin() + std::min<size_t>(seed.features_sh.size(),
+                                                              (size_t)seed.num_frozen * K * 3),
+                  0.0f);
     auto tv = [](std::vector<float>& v, std::vector<int64_t> shape) -> TorchTensorView {
         return {(uint64_t)(uintptr_t)v.data(), (uint32_t)sizeof(float), std::move(shape)};
     };
@@ -1664,9 +1675,11 @@ void TrainerSession::setup_engine_steps() {
                   cfg.sb_lobes);
     // Local patch (gsplat_tartu #87): copy the --init-ply rows to hold them.
     engine_freeze_rows(seed.num_frozen);
+    frozen_sh0() = cfg.init_ply_frozen_sh0 && seed.num_frozen > 0;  // local patch (gsplat_tartu #98)
     if (seed.num_frozen > 0)
         log("init_ply_frozen: holding the geometry and opacity of the first " +
-            std::to_string(seed.num_frozen) + " splats fixed; their colour trains");
+            std::to_string(seed.num_frozen) + " splats fixed; their colour trains" +
+            (frozen_sh0() ? " (base colour only: SH bands 1-3 held at 0)" : ""));
 
     // Binning granularity for the splat-tile intersection (0 = automatic).
     engine_set_bin_tile_size(cfg.bin_tile_size);

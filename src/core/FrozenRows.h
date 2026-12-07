@@ -21,6 +21,15 @@ inline int64_t& frozen_rows() {
     return n;
 }
 
+// Local patch (gsplat_tartu #98): --init-ply-frozen-sh0. When set, the held
+// rows' SH bands 1-3 are zero at load and are written back to zero after
+// every optimizer + densify pass (engine_restore_frozen_sh0,
+// kernels/densify/FrozenSh0.cu); their DC still trains.
+inline bool& frozen_sh0() {
+    static bool on = false;
+    return on;
+}
+
 // v3 (gsplat_tartu #93): the per-splat regulariser weights (divided by the
 // splat count) and the densify fractions count only the trainable rows, so a
 // run with held seed rows regularises and densifies the rest of the scene as a

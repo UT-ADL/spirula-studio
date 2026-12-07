@@ -80,6 +80,9 @@ void engine_apply_road_slab();
 void engine_freeze_rows(int64_t n);
 // Writes the copy back; run after every optimizer + densify pass.
 void engine_restore_frozen_rows();
+// Local patch (gsplat_tartu #98, kernels/densify/FrozenSh0.cu): with
+// frozen_sh0() set, writes the held rows' SH bands 1-3 back to zero.
+void engine_restore_frozen_sh0();
 
 // The region the run may grow in (data/RegionProgram.h): program [n, 6, 4],
 // field nodes [m, 8] and seeds [k, 4], a camera field (labels = index) for

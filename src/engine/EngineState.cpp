@@ -3,6 +3,7 @@
 #include "data/DataManager.h"  // complete type needed for unique_ptr<DataManager> dtor
 #include "engine/Engine.h"
 #include "engine/EngineState.h"
+#include "core/FrozenRows.h"  // local patch (gsplat_tartu #98)
 
 EngineState::EngineState()  = default;
 EngineState::~EngineState() = default;
@@ -22,6 +23,7 @@ void engine_reset() {
     // (and resized) by the next scene's engine_* init calls.
     engine_set_road_slab({}, nullptr);  // local patch (gsplat_tartu #93)
     engine_freeze_rows(0);  // local patch (gsplat_tartu #87): seed rows of --init-ply-frozen
+    frozen_sh0() = false;   // local patch (gsplat_tartu #98)
     engine() = EngineState{};
     engine_scenes_forget();
     freeAllDeviceMemory();

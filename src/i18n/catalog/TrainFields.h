@@ -2433,6 +2433,11 @@ SS_MSG_EN(init_ply_frozen, "Hold the PLY's splats fixed");
 SS_MSG_EN(init_ply_frozen_help,
     "Splats read from init_ply keep their position, rotation, scale and opacity and are never split or relocated; only their colour trains.");
 
+// Local patch (gsplat_tartu #98), English only.
+SS_MSG_EN(init_ply_frozen_sh0, "Held PLY splats: base colour only");
+SS_MSG_EN(init_ply_frozen_sh0_help,
+    "With init_ply_frozen, the held splats' view-dependent colour (SH bands 1-3) is zero and stays zero; their base colour (DC) trains.");
+
 SS_MSG(partition,
     EN("Partition file"), JA("分割ファイル"), ZH_HANS("分区文件"), ZH_HANT("分區檔案"),
     KO("분할 파일"), DE("Partitionsdatei"), FR("Fichier de partition"),
