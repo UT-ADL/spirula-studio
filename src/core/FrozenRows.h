@@ -30,8 +30,11 @@ inline int64_t& frozen_rows() {
 // v3 (gsplat_tartu #93): the per-splat regulariser weights (divided by the
 // splat count) and the densify fractions count only the trainable rows, so a
 // run with held seed rows regularises and densifies the rest of the scene as a
-// run without them.
-inline float trainable_count(int64_t n) {
+// run without them. Cast once from the integer, (float)(3 * trainable_rows(N))
+// not 3.0f * trainable_count(N): with no held rows that is upstream's
+// (float)(3 * N) to the bit, also above 2^24 splats.
+inline int64_t trainable_rows(int64_t n) {
     const int64_t t = n - frozen_rows();
-    return (float)(t > 0 ? t : 1);
+    return t > 0 ? t : 1;
 }
+inline float trainable_count(int64_t n) { return (float)trainable_rows(n); }

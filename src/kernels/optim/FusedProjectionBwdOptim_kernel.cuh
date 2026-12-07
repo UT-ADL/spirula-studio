@@ -1195,7 +1195,7 @@ void fused_projection_bwd_optimizer_3dgs_kernel_wrapper(
         quat_norm_reg_weight / trainable_count(N),
         surfel,
         2.0f * dc_reg_weight / 3.0f,
-        2.0f * sh_reg_weight / (3.0f * trainable_count(N)),
+        2.0f * sh_reg_weight / (float)(3 * trainable_rows(N)),
         max_screen_size, max_screen_size_penalty,
         eps_tr, sh_relative_step,
         scalar_step, steps);

@@ -536,7 +536,7 @@ void fused_optim_3dgs_geometry(
         quat_norm_reg_weight / trainable_count(num_splats),
         surfel,
         2.0f * dc_reg_weight / 3.0f,
-        2.0f * sh_reg_weight / (3.0f * trainable_count(num_splats)),
+        2.0f * sh_reg_weight / (float)(3 * trainable_rows(num_splats)),
         max_screen_size, max_screen_size_penalty,
         grad_scale,
         color_trust.eps_tr,
