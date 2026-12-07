@@ -126,7 +126,35 @@ __global__ void fs_split_kernel(FrozenSplitArrays a, int64_t K, const int32_t* _
     const int k = (s0.y < s0.x && s0.y <= s0.z) ? 1 : (s0.z < s0.x && s0.z < s0.y) ? 2 : 0;
     const int i1 = k == 0 ? 1 : 0, i2 = k == 2 ? 1 : 2;
     float3 s = a.scales[p];
+    // roaddyn2 (gsplat_tartu #98 B, far-row fix): bring the parent's two in-plane
+    // log-scales back into its start box [lo0, hi0] (lo0/hi0 = smaller/larger
+    // start in-plane log-scale) with its start area kept (a + b >= a0 + b0: the
+    // smaller is raised; it stays in the box since sum0 - hi0 = lo0). Without
+    // this the children's start rows took the parent's grown sizes (up to 4x per
+    // axis), so the 4x length rule compounded each generation (DR1: lengths up
+    // to 14x the seed, 2 m sigma) and the split offset L / 2.8 of a grown L moved
+    // rows up to 3.3 m from their seed. With it every start row's in-plane sizes
+    // stay <= the seed's, every live row <= 4x the seed (as unsplit rows), and
+    // one split moves a centre <= seed sigma / 2.8.
+    // The split axis is the LIVE longer in-plane axis, taken before the clamp
+    // (seeds with equal in-plane sizes clamp both axes to one value, and a tie
+    // after the clamp would always pick i1); the clamp then puts the larger of
+    // its two values on that axis, so the live order is kept.
     const int lng = fs_get(s, i1) >= fs_get(s, i2) ? i1 : i2;
+    const int sht = lng == i1 ? i2 : i1;
+    {
+        const float a0 = fs_get(s0, i1), b0 = fs_get(s0, i2);
+        const float lo0 = fminf(a0, b0), hi0 = fmaxf(a0, b0);
+        float x = fminf(fmaxf(fs_get(s, i1), lo0), hi0), y = fminf(fmaxf(fs_get(s, i2), lo0), hi0);
+        if (!isfinite(x)) x = a0;
+        if (!isfinite(y)) y = b0;
+        const float dsum = (a0 + b0) - (x + y);
+        if (dsum > 0) {
+            if (x <= y) x = fminf(x + dsum, hi0); else y = fminf(y + dsum, hi0);
+        }
+        fs_set(s, lng, fmaxf(x, y));
+        fs_set(s, sht, fminf(x, y));
+    }
     const float4 q = a.quats[p];
     const float qq = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w;
     const float iq = rsqrtf(fmaxf(qq, 1e-20f));

@@ -193,6 +193,13 @@ void engine_set_frozen_split(bool on, float min_width, int until, int64_t cap, f
 
 const FrozenSplitSettings& frozen_split_settings() { return g_split; }
 
+// roaddyn2: device pointer to the start log-scales (float3 per held row) in the start block.
+const float3* frozen_start_scales() {
+    if (!g_frozen_copy || g_frozen_stride <= 0) return nullptr;
+    return (const float3*)((const char*)g_frozen_copy +
+                           (size_t)g_frozen_stride * (sizeof(float3) + sizeof(float4)));
+}
+
 int64_t frozen_split_free_cap(int64_t max_rows) {
     if (!g_split.on) return max_rows;
     return max_rows - std::max<int64_t>(0, g_split.cap - frozen_rows());
