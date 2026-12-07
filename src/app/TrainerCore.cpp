@@ -1222,6 +1222,18 @@ void TrainerSession::check_config() {
         if (!(cfg.init_ply_inplane_slide >= 0.0f))
             throw std::runtime_error("--init-ply-inplane-slide must be >= 0 (m)");
     }
+    // Local patch (gsplat_tartu #98 DR1): held rows may split in their plane.
+    if (cfg.init_ply_frozen_split) {
+        if (!(cfg.init_ply_frozen && cfg.init_ply_frozen_inplane))
+            throw std::runtime_error("--init-ply-frozen-split needs --init-ply-frozen true and "
+                                     "--init-ply-frozen-inplane true");
+        if (!(cfg.frozen_split_min_width > 0.0f))
+            throw std::runtime_error("--frozen-split-min-width must be > 0 (m)");
+        if (cfg.frozen_split_cap <= 0 || cfg.frozen_split_cap >= cfg.cap_max)
+            throw std::runtime_error("--frozen-split-cap must lie in (0, --cap-max)");
+        if (!(cfg.frozen_split_top_fraction >= 0.0f && cfg.frozen_split_top_fraction <= 1.0f))
+            throw std::runtime_error("--frozen-split-top-fraction must lie in [0, 1]");
+    }
     if (cfg.validation_fraction > 0)
         log(lmsg::warn_validation_unported.get());
     if (cfg.progressive_resolution) resolution_setpoints(cfg);
@@ -1684,6 +1696,19 @@ void TrainerSession::setup_engine_steps() {
             "in-plane width >= 0.7x, length <= 4x, area >= 1x start (inplane v2), "
             "turn about the normal free");
     }
+    if (cfg.init_ply_frozen_split && seed.num_frozen > 0) {  // local patch (gsplat_tartu #98 DR1)
+        const float rs = cfg.relative_scale.value_or(1.0f);
+        engine_set_frozen_split(true, cfg.frozen_split_min_width * rs, cfg.frozen_split_until,
+                                (int64_t)cfg.frozen_split_cap, cfg.frozen_split_top_fraction);
+        log("init_ply_frozen_split: held splats split in their plane until step " +
+            std::to_string(cfg.frozen_split_until) + " while width > 2 x " +
+            std::to_string(cfg.frozen_split_min_width) + " m; at most " +
+            std::to_string(cfg.frozen_split_cap) + " held, free budget " +
+            std::to_string((long long)cfg.cap_max - (long long)cfg.frozen_split_cap) +
+            "; bar " + (cfg.frozen_split_top_fraction > 0.0f
+                            ? "top " + std::to_string(cfg.frozen_split_top_fraction) + " of free scores"
+                            : std::string("free splats' split bar of the step")));
+    }
 
     // Binning granularity for the splat-tile intersection (0 = automatic).
     engine_set_bin_tile_size(cfg.bin_tile_size);
@@ -1956,6 +1981,15 @@ SeedSplats TrainerSession::seed_world(const ColorResolution& color) {
                                      std::to_string(from_ply) + " rows");
         s.num_frozen = from_ply;
     }
+    if (cfg.init_ply_frozen && cfg.init_ply_frozen_split) {  // local patch (gsplat_tartu #98 DR1)
+        // The held rows grow up to frozen_split_cap; the points fill only the free budget.
+        if (from_ply > (int64_t)cfg.frozen_split_cap)
+            throw std::runtime_error("--frozen-split-cap below the PLY's " + std::to_string(from_ply) +
+                                     " held rows");
+        TrainConfig sub = cfg;
+        sub.cap_max = (int)(s.num + ((int64_t)cfg.cap_max - (int64_t)cfg.frozen_split_cap));
+        if (cfg.init_ply_add_points) append_point_seeds(s, ds.points, sub, color, &post);
+    } else
     if (cfg.init_ply_add_points) append_point_seeds(s, ds.points, cfg, color, &post);
     log(lfmt(lmsg::seeded_from_ply,
              {ply, (long long)from_ply, (long long)(s.num - from_ply)}));

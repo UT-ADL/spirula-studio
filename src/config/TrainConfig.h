@@ -148,6 +148,11 @@ inline bool train_choice_valid(const std::string& value, const char* choices) {
     X(bool, init_ply_frozen, false, "dataset", "advanced", "")               \
     X(bool, init_ply_frozen_inplane, false, "dataset", "advanced", "")       \
     X(float, init_ply_inplane_slide, 0.0125f, "dataset", "advanced", "")     \
+    X(bool, init_ply_frozen_split, false, "dataset", "advanced", "")         \
+    X(float, frozen_split_min_width, 0.02f, "dataset", "advanced", "")       \
+    X(int, frozen_split_until, 15000, "dataset", "advanced", "")             \
+    X(int, frozen_split_cap, 1500000, "dataset", "advanced", "")             \
+    X(float, frozen_split_top_fraction, 0.0f, "dataset", "advanced", "")     \
     X(std::string, partition, "", "dataset", "advanced", "<file>.json")      \
     X(int, partition_part, -1, "dataset", "advanced", "")                    \
     X(std::string, roi_region, "", "dataset", "advanced", "<data>/<file>.json") \

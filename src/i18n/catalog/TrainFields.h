@@ -2438,6 +2438,18 @@ SS_MSG_EN(init_ply_frozen_inplane_help,
     "Held splats keep height, normal, thickness and opacity; they may slide in their plane, turn about the normal and change shape in it (width >= 0.7x, length <= 4x, area >= 1x).");
 SS_MSG_EN(init_ply_inplane_slide, "In-plane slide of held PLY splats (m)");
 SS_MSG_EN(init_ply_inplane_slide_help, "Largest distance a held splat may move in its plane from its start, in metres of the dataset frame.");
+// Local patch (gsplat_tartu #98 DR1), English only.
+SS_MSG_EN(init_ply_frozen_split, "Let held PLY splats split in their plane");
+SS_MSG_EN(init_ply_frozen_split_help,
+    "Held splats whose densify score reaches the free splats' split bar split in two along their longer in-plane axis; the children stay held. Needs init_ply_frozen_inplane.");
+SS_MSG_EN(frozen_split_min_width, "Smallest width of a held split child (m)");
+SS_MSG_EN(frozen_split_min_width_help, "A held splat splits only while its smaller in-plane size is above twice this, in metres of the dataset frame.");
+SS_MSG_EN(frozen_split_until, "Last step of held splits");
+SS_MSG_EN(frozen_split_until_help, "Held splats split only at refine steps before this step.");
+SS_MSG_EN(frozen_split_cap, "Most held splats");
+SS_MSG_EN(frozen_split_cap_help, "Held splats never grow past this count; cap_max minus this is the free splats' budget.");
+SS_MSG_EN(frozen_split_top_fraction, "Held split bar (top fraction of free scores)");
+SS_MSG_EN(frozen_split_top_fraction_help, "0: the bar is the score of the free splats drawn as split sources in the same refine step; above 0: the score of that top fraction of the free splats.");
 
 SS_MSG(partition,
     EN("Partition file"), JA("分割ファイル"), ZH_HANS("分区文件"), ZH_HANT("分區檔案"),
