@@ -16,7 +16,7 @@ of our own project.
 | Hold the --init-ply rows fixed in shape | `--init-ply-frozen`: splats read from `--init-ply` keep position, rotation, scale and opacity; only colour trains |
 | Road clamp | `--road-slab` and friends: splats centred on the road surface are held opaque, thin and parallel to the road |
 | Road clamp and held rows work together | the clamp skips held rows; `--init-ply-frozen` needs `--cap-max` above the PLY's rows |
-| Trainable row count | regularisers, split budget and dead-fraction back-off count N - held rows |
+| Trainable row count | split budget, dead-fraction back-off and the per-splat regulariser weights of some optimizer paths count N - held rows (see below) |
 | In-plane freedom | `--init-ply-frozen-inplane`: held rows may slide, turn about their normal and resize within their plane |
 | Held layer may split | `--init-ply-frozen-split` and friends: held rows split where the densify score asks for detail |
 | Split ranking and start box | `--frozen-split-top-fraction` ranks held rows among themselves; splits start from the row's start size box |
@@ -38,18 +38,65 @@ Side branches (not part of `tartu`, kept for the record):
 | `--road-slab-opacity <0..1>` | 0.99 | smallest opacity of a slab splat |
 | `--init-ply-frozen-inplane` | false | held rows keep their height along the start normal and their opacity, but may slide, turn about the normal and change in-plane size |
 | `--init-ply-inplane-slide <m>` | 0.0125 | largest in-plane offset from the start position |
-| `--init-ply-frozen-split` | false | held rows may split (needs the two options above) |
+| `--init-ply-frozen-split` | false | held rows may split (needs `--init-ply-frozen` and `--init-ply-frozen-inplane`) |
 | `--frozen-split-min-width <m>` | 0.02 | a held row splits only while its smaller in-plane sigma is above 2x this |
 | `--frozen-split-until <step>` | 15000 | held rows split only before this step |
-| `--frozen-split-cap <rows>` | 1500000 | most held rows; `--cap-max` minus this is the free splats' budget |
+| `--frozen-split-cap <rows>` | 1500000 | most held rows; must lie in (PLY rows, `--cap-max`): at least the PLY's rows and below `--cap-max`; `--cap-max` minus this is the free splats' budget |
 | `--frozen-split-top-fraction <F>` | 0 | 0: a held row splits only when its score beats the free splats' bar; F > 0: the top F of the held rows by score split at each refine step |
 
 Lengths in metres are in the dataset frame and are multiplied by Spirula's
 `relative_scale`.
 
+## Which counts use only the trainable rows
+
+N is the number of rows in the store, H the held rows; trainable = N - H,
+clamped to 1. With no held rows every count below is upstream's.
+
+- Trainable rows: the split budget (`max_split_fraction`) and the
+  dead-fraction back-off of densification; the per-splat regulariser
+  weights (scale, MCMC opacity and scale, erank, quaternion norm, SH) in the
+  fused projection-backward optimizer (the default path) and in
+  `FusedGeometryOptim`; the SH regulariser of the colour trust-region kernels
+  (`ColorOptim.cu`, linear splat colour without the fused path).
+- Still all rows: the SH regulariser of the plain-Adam and quantised SH
+  kernels (`FusedAppearanceOptim.cu`, divides by 3 N), and the PCA
+  regulariser (`EnginePcaReg.cpp`, 1 / n over all splats). The DC
+  regulariser is a per-splat weight (2 x `dc_reg` / 3) in every path and is
+  not divided by any row count.
+
 In-plane size rule of held rows: width (smaller in-plane size) >= 0.7x start
 width, length (larger) <= 4x start length, area >= start area. The thin size
 stays at its start value.
+
+## Known limits
+
+- All rows held: without `--init-ply-add-points` every row comes from the
+  PLY, the trainable count clamps to 1, and the regulariser weights of the
+  paths above are N times upstream's until free rows exist; with
+  `--init-ply-frozen-inplane` they act on the held rows.
+- A held split keeps the parent's render (visit) counter in both children;
+  upstream's split resets both halves to 0.
+- Held splits are bounded by `--frozen-split-cap` and the store size only;
+  progressive growth ceilings (`densify_cap_at`) limit only the free splats.
+- Vulkan backend unsupported: `--init-ply-frozen` and `--road-slab` are
+  refused there.
+
+## Upstream defaults that change our recipe
+
+Two upstream options newer than the old base (`2a04de62`) change what an
+unchanged command line trains:
+
+| Option | Default now | Old behaviour | Pass to keep the old behaviour |
+| --- | --- | --- | --- |
+| `--background-skybox-format` | `sv_1` (spherical Voronoi sky, `--background-sv-cells` 256) | `--background-mode skybox` trained an SH sky (`--background-sh-degree` 4) | `--background-skybox-format sh` |
+| `--sh-relative-step` | true | SH steps in coefficient space | `--sh-relative-step false` |
+
+`--sh-relative-step` acts only with linear splat colour (it is ANDed with the
+resolved `splat_color_is_linear`, which follows `image_color_is_linear`,
+default false); with sRGB photos and no colour flags it changes nothing.
+With linear splat colour, `false` also sets `--features-sh-lr` to 1e-4
+unless that option is given; pass `--features-sh-lr` explicitly to keep an
+older rate.
 
 ## Road slab file
 
