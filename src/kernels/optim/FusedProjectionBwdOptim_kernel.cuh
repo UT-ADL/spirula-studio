@@ -1,5 +1,6 @@
 #include <cuda_runtime.h>
 #include <cstdint>
+#include "core/FrozenRows.h"  // v3: trainable_count
 
 #include <core/Common.cuh>
 
@@ -1186,15 +1187,15 @@ void fused_projection_bwd_optimizer_3dgs_kernel_wrapper(
         radii, densify_score,
         lr_means, lr_quats, lr_scales, lr_opacs, lr_features_dc, lr_features_sh,
         lr_features_sb, max_gauss_ratio,
-        scale_regularization_weight / (float)N,
-        mcmc_opacity_reg_weight / (float)N,
-        mcmc_scale_reg_weight / (float)N,
-        erank_reg_weight / (float)N,
-        erank_reg_weight_s3 / (float)N,
-        quat_norm_reg_weight / (float)N,
+        scale_regularization_weight / trainable_count(N),
+        mcmc_opacity_reg_weight / trainable_count(N),
+        mcmc_scale_reg_weight / trainable_count(N),
+        erank_reg_weight / trainable_count(N),
+        erank_reg_weight_s3 / trainable_count(N),
+        quat_norm_reg_weight / trainable_count(N),
         surfel,
         2.0f * dc_reg_weight / 3.0f,
-        2.0f * sh_reg_weight / (float)(3*N),
+        2.0f * sh_reg_weight / (3.0f * trainable_count(N)),
         max_screen_size, max_screen_size_penalty,
         eps_tr, sh_relative_step,
         scalar_step, steps);

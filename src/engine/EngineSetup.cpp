@@ -4,7 +4,10 @@
 #include "engine/EngineCommon.h"
 #include "engine/EngineInternal.h"
 #include "engine/EngineState.h"
+#include "core/FrozenRows.h"
 
+#include <algorithm>  // local patch (gsplat_tartu #98 DR1)
+#include <cmath>
 #include <stdexcept>
 
 
@@ -62,6 +65,157 @@ void set_data_3dgs(
     engine().world.initialized = true;
 }
 
+
+
+// Local patch (gsplat_tartu #87). One device block holding the frozen rows'
+// means, quats, scales and opacities, in that order.
+static void* g_frozen_copy = nullptr;
+// Local patch (gsplat_tartu #98): in-plane freedom of the held rows.
+static bool g_frozen_inplane = false;
+static float g_frozen_slide = 0.0f;
+// Local patch (gsplat_tartu #98 DR1): rows per array in the block (= n unless
+// --init-ply-frozen-split reserved room for the held cap), the split settings
+// and a device scratch of 3 x cap int32 for the split index lists.
+static int64_t g_frozen_stride = 0;
+static FrozenSplitSettings g_split;
+static int32_t* g_split_idx = nullptr;
+
+static size_t _frozen_bytes(int64_t n) {
+    return (size_t)n * (sizeof(float3) + sizeof(float4) + sizeof(float3) + sizeof(float));
+}
+
+// Copies rows [0, n) of the four geometry arrays to (to_copy) or from the block
+// (array k starts at k's offset for g_frozen_stride rows).
+static void _frozen_transfer(int64_t n, bool to_copy) {
+    auto& w = engine().world;
+    char* c = (char*)g_frozen_copy;
+    void* arr[4] = {w.means.data_ptr(), w.quats.data_ptr(), w.scales.data_ptr(),
+                    w.opacities.data_ptr()};
+    const size_t row[4] = {sizeof(float3), sizeof(float4), sizeof(float3), sizeof(float)};
+    for (int k = 0; k < 4; k++) {
+        const size_t bytes = (size_t)n * row[k];
+        if (to_copy)
+            backend::memcpy_async(c, arr[k], bytes, backend::MemcpyKind::DeviceToDevice);
+        else
+            backend::memcpy_async(arr[k], c, bytes, backend::MemcpyKind::DeviceToDevice);
+        c += (size_t)g_frozen_stride * row[k];
+    }
+}
+
+void engine_freeze_rows(int64_t n) {
+    if (g_frozen_copy) {
+        backend::device_free(g_frozen_copy);
+        g_frozen_copy = nullptr;
+    }
+    frozen_rows() = 0;
+    g_frozen_inplane = false;  // local patch (gsplat_tartu #98)
+    g_frozen_slide = 0.0f;
+    g_frozen_stride = 0;       // local patch (gsplat_tartu #98 DR1)
+    g_split = FrozenSplitSettings{};
+    if (g_split_idx) {
+        backend::device_free(g_split_idx);
+        g_split_idx = nullptr;
+    }
+    if (n <= 0) return;
+    if (!engine().world.initialized || n > engine().cur_num_splats)
+        throw std::runtime_error("engine_freeze_rows: " + std::to_string(n) +
+                                 " rows asked, the splat store holds " +
+                                 std::to_string(engine().cur_num_splats));
+    g_frozen_copy = backend::device_malloc(_frozen_bytes(n));
+    if (!g_frozen_copy) backend::throw_out_of_memory(_frozen_bytes(n), "frozen init_ply rows");
+    g_frozen_stride = n;
+    _frozen_transfer(n, /*to_copy=*/true);
+    frozen_rows() = n;
+}
+
+void engine_set_frozen_inplane(bool on, float slide) {
+    if (on && !(frozen_rows() > 0 && g_frozen_copy))
+        throw std::runtime_error("engine_set_frozen_inplane: no held rows");
+    if (on && !(slide >= 0.0f))
+        throw std::runtime_error("engine_set_frozen_inplane: slide must be >= 0");
+    g_frozen_inplane = on;
+    g_frozen_slide = on ? slide : 0.0f;
+}
+
+void engine_restore_frozen_rows() {
+    if (!(frozen_rows() > 0 && g_frozen_copy)) return;
+    if (g_frozen_inplane) {  // local patch (gsplat_tartu #98)
+        auto& w = engine().world;
+        frozen_inplane_restore(frozen_rows(), g_frozen_stride, g_frozen_copy, w.means.data_ptr(),
+                               w.quats.data_ptr(), w.scales.data_ptr(), w.opacities.data_ptr(),
+                               g_frozen_slide, logf(0.7f), logf(4.0f));
+        return;
+    }
+    _frozen_transfer(frozen_rows(), /*to_copy=*/false);
+}
+
+// Local patch (gsplat_tartu #98 DR1): --init-ply-frozen-split.
+void engine_set_frozen_split(bool on, float min_width, int until, int64_t cap, float top_fraction) {
+    if (!on) {
+        g_split = FrozenSplitSettings{};
+        return;
+    }
+    const int64_t n = frozen_rows();
+    if (!(n > 0 && g_frozen_copy && g_frozen_inplane))
+        throw std::runtime_error("engine_set_frozen_split: needs held rows with in-plane freedom");
+    if (cap < n || cap > engine().max_num_splats)
+        throw std::runtime_error("engine_set_frozen_split: cap " + std::to_string(cap) +
+                                 " must lie between the held rows " + std::to_string(n) +
+                                 " and the splat store " + std::to_string(engine().max_num_splats));
+    if (!(min_width > 0.0f) || !(top_fraction >= 0.0f && top_fraction <= 1.0f))
+        throw std::runtime_error("engine_set_frozen_split: need min_width > 0, 0 <= top_fraction <= 1");
+    if (cap > g_frozen_stride) {  // move the four arrays to a block with room for cap rows
+        void* block = backend::device_malloc(_frozen_bytes(cap));
+        if (!block) backend::throw_out_of_memory(_frozen_bytes(cap), "frozen split start rows");
+        const size_t row[4] = {sizeof(float3), sizeof(float4), sizeof(float3), sizeof(float)};
+        char* src = (char*)g_frozen_copy;
+        char* dst = (char*)block;
+        for (int k = 0; k < 4; k++) {
+            backend::memcpy_async(dst, src, (size_t)n * row[k], backend::MemcpyKind::DeviceToDevice);
+            src += (size_t)g_frozen_stride * row[k];
+            dst += (size_t)cap * row[k];
+        }
+        backend::device_synchronize();
+        backend::device_free(g_frozen_copy);
+        g_frozen_copy = block;
+        g_frozen_stride = cap;
+    }
+    if (!g_split_idx) {
+        g_split_idx = (int32_t*)backend::device_malloc((size_t)3 * cap * sizeof(int32_t));
+        if (!g_split_idx) backend::throw_out_of_memory((size_t)3 * cap * sizeof(int32_t), "frozen split indices");
+    }
+    g_split.on = true;
+    g_split.min_width = min_width;
+    g_split.until = until;
+    g_split.cap = cap;
+    g_split.top_fraction = top_fraction;
+}
+
+const FrozenSplitSettings& frozen_split_settings() { return g_split; }
+
+// roaddyn2: device pointer to the start log-scales (float3 per held row) in the start block.
+const float3* frozen_start_scales() {
+    if (!g_frozen_copy || g_frozen_stride <= 0) return nullptr;
+    return (const float3*)((const char*)g_frozen_copy +
+                           (size_t)g_frozen_stride * (sizeof(float3) + sizeof(float4)));
+}
+
+int64_t frozen_split_free_cap(int64_t max_rows) {
+    if (!g_split.on) return max_rows;
+    return max_rows - std::max<int64_t>(0, g_split.cap - frozen_rows());
+}
+
+int64_t engine_frozen_split(const FrozenSplitArrays& a, int64_t N, const std::vector<int32_t>& parents) {
+    const int64_t K = (int64_t)parents.size();
+    const int64_t n = frozen_rows();
+    if (K == 0 || !g_split.on) return 0;
+    if (n + K > g_split.cap || N + K > engine().max_num_splats || K > n)
+        throw std::runtime_error("engine_frozen_split: " + std::to_string(K) + " splits do not fit");
+    frozen_split_launch(a, n, N, parents.data(), K, (float*)g_frozen_copy, g_frozen_stride,
+                        g_split_idx, g_split.len_factor, g_split.off_factor);
+    frozen_rows() = n + K;
+    return K;
+}
 
 void engine_set_region(TorchTensorView program, TorchTensorView field_bvh,
                        TorchTensorView field_seeds, TorchTensorView camera_bvh,

@@ -2678,6 +2678,39 @@ SS_MSG(init_ply_add_points_help,
     RU("Сначала загружает PLY, затем добавляет начальные точки до лимита сплатов. Полезно после добавления фото; без init_ply не действует."),
     TR("Önce PLY’yi yükler, sonra splat sınırına kadar başlangıç noktaları ekler. Fotoğraf ekledikten sonra yararlıdır; init_ply yoksa etkisizdir."));
 
+// Local patch (gsplat_tartu #93), English only.
+SS_MSG_EN(road_slab, "Road slab file");
+SS_MSG_EN(road_slab_help, "Grid of road height and normal (gsplat_tartu road_slab.py). Splats centred in the slab are held opaque, thin and along the normal.");
+SS_MSG_EN(road_slab_half, "Road slab half height (m)");
+SS_MSG_EN(road_slab_half_help, "Splat centres within this vertical distance of the road height are in the slab.");
+SS_MSG_EN(road_slab_thickness, "Road slab splat thickness (m)");
+SS_MSG_EN(road_slab_thickness_help, "Largest thinnest scale of a splat in the road slab.");
+SS_MSG_EN(road_slab_opacity, "Road slab opacity floor");
+SS_MSG_EN(road_slab_opacity_help, "Smallest opacity of a splat in the road slab.");
+
+// Local patch (gsplat_tartu #87), English only.
+SS_MSG_EN(init_ply_frozen, "Hold the PLY's splats fixed");
+SS_MSG_EN(init_ply_frozen_help,
+    "Splats read from init_ply keep their position, rotation, scale and opacity and are never split or relocated; only their colour trains.");
+// Local patch (gsplat_tartu #98), English only.
+SS_MSG_EN(init_ply_frozen_inplane, "Let held PLY splats change shape in their plane");
+SS_MSG_EN(init_ply_frozen_inplane_help,
+    "Held splats keep height, normal, thickness and opacity; they may slide in their plane, turn about the normal and change shape in it (width >= 0.7x, length <= 4x, area >= 1x).");
+SS_MSG_EN(init_ply_inplane_slide, "In-plane slide of held PLY splats (m)");
+SS_MSG_EN(init_ply_inplane_slide_help, "Largest distance a held splat may move in its plane from its start, in metres of the dataset frame.");
+// Local patch (gsplat_tartu #98 DR1), English only.
+SS_MSG_EN(init_ply_frozen_split, "Let held PLY splats split in their plane");
+SS_MSG_EN(init_ply_frozen_split_help,
+    "Held splats whose densify score reaches the free splats' split bar split in two along their longer in-plane axis; the children stay held. Needs init_ply_frozen_inplane.");
+SS_MSG_EN(frozen_split_min_width, "Smallest width of a held split child (m)");
+SS_MSG_EN(frozen_split_min_width_help, "A held splat splits only while its smaller in-plane size is above twice this, in metres of the dataset frame.");
+SS_MSG_EN(frozen_split_until, "Last step of held splits");
+SS_MSG_EN(frozen_split_until_help, "Held splats split only at refine steps before this step.");
+SS_MSG_EN(frozen_split_cap, "Most held splats");
+SS_MSG_EN(frozen_split_cap_help, "Held splats never grow past this count; cap_max minus this is the free splats' budget.");
+SS_MSG_EN(frozen_split_top_fraction, "Held split share per refine step");
+SS_MSG_EN(frozen_split_top_fraction_help, "0: held splats split at the free splats' split bar. F > 0: at each refine step the top F of held splats by score split.");
+
 SS_MSG(partition,
     EN("Partition file"), JA("分割ファイル"), ZH_HANS("分区文件"), ZH_HANT("分區檔案"),
     KO("분할 파일"), DE("Partitionsdatei"), FR("Fichier de partition"),

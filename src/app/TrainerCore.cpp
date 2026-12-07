@@ -1200,6 +1200,40 @@ void TrainerSession::setup_region() {
     log(lfmt(lmsg::region_applied, {prog.num_nodes(), cfg.roi_outside_weight}));
 }
 
+// Local patch (gsplat_tartu #93): reads the --road-slab file (pipeline/road_slab.py
+// of gsplat_tartu) into the engine; returns the log line, empty when off.
+static std::string setup_road_slab(const TrainConfig& cfg, const ParsedDataset& ds) {
+    RoadSlabParams p;
+    if (cfg.road_slab.empty()) { engine_set_road_slab(p, nullptr); return ""; }
+#ifdef SS_BACKEND_VULKAN
+    throw std::runtime_error("--road-slab is patched for the CUDA backend only");
+#endif
+    if (cfg.primitive != "3dgs") throw std::runtime_error("--road-slab needs --primitive 3dgs");
+    if (!(cfg.road_slab_half > 0 && cfg.road_slab_thickness > 0 && cfg.road_slab_opacity > 0 &&
+          cfg.road_slab_opacity < 1))
+        throw std::runtime_error("--road-slab needs half > 0, thickness > 0, 0 < opacity < 1");
+    FILE* f = std::fopen(cfg.road_slab.c_str(), "rb");
+    char magic[8] = {};
+    int32_t n[2] = {0, 0};
+    double g[6] = {};
+    bool ok = f && std::fread(magic, 1, 8, f) == 8 && std::memcmp(magic, "RSLAB01", 8) == 0 &&
+              std::fread(n, 4, 2, f) == 2 && std::fread(g, 8, 6, f) == 6 && n[0] > 0 && n[1] > 0;
+    std::vector<float> cells(ok ? (size_t)n[0] * n[1] * 4 : 0);
+    ok = ok && std::fread(cells.data(), 4, cells.size(), f) == cells.size();
+    if (f) std::fclose(f);
+    if (!ok) throw std::runtime_error(cfg.road_slab + ": not a road slab file");
+    p.nx = n[0]; p.ny = n[1]; p.x0 = g[0]; p.y0 = g[1]; p.cell = g[2];
+    for (int k = 0; k < 3; k++) p.center[k] = ds.center[k];
+    p.scale = cfg.relative_scale.value_or(1.0f);
+    p.half = cfg.road_slab_half; p.opacity = cfg.road_slab_opacity;
+    p.thickness = cfg.road_slab_thickness;
+    engine_set_road_slab(p, cells.data());
+    return "road_slab: " + cfg.road_slab + ", " + std::to_string(p.nx) + " x " +
+           std::to_string(p.ny) + " cells of " + std::to_string(p.cell) + " m; half " +
+           std::to_string(p.half) + " m, opacity >= " + std::to_string(p.opacity) +
+           ", thickness <= " + std::to_string(p.thickness) + " m";
+}
+
 void TrainerSession::check_config() {
     if (std::string what = train_config_error(cfg); !what.empty())
         throw std::runtime_error(what);
@@ -1207,6 +1241,36 @@ void TrainerSession::check_config() {
         log(lmsg::warn_init_ply_ignored.get());
     else if (!cfg.init_ply.empty())
         find_splat_ply(cfg.init_ply);  // before the dataset is parsed, not after
+    // Local patch (gsplat_tartu #87): the paths that hold frozen rows fixed.
+    if (cfg.init_ply_frozen) {
+        if (cfg.init_ply.empty())
+            throw std::runtime_error("--init-ply-frozen needs --init-ply");
+        if (!cfg.resume.empty())
+            throw std::runtime_error("--init-ply-frozen cannot be used with --resume "
+                                     "(a checkpoint does not record which rows are frozen)");
+#ifdef SS_BACKEND_VULKAN
+        throw std::runtime_error("--init-ply-frozen is patched for the CUDA backend only");
+#endif
+    }
+    // Local patch (gsplat_tartu #98): in-plane freedom of the held rows.
+    if (cfg.init_ply_frozen_inplane) {
+        if (!cfg.init_ply_frozen)
+            throw std::runtime_error("--init-ply-frozen-inplane needs --init-ply-frozen true");
+        if (!(cfg.init_ply_inplane_slide >= 0.0f))
+            throw std::runtime_error("--init-ply-inplane-slide must be >= 0 (m)");
+    }
+    // Local patch (gsplat_tartu #98 DR1): held rows may split in their plane.
+    if (cfg.init_ply_frozen_split) {
+        if (!(cfg.init_ply_frozen && cfg.init_ply_frozen_inplane))
+            throw std::runtime_error("--init-ply-frozen-split needs --init-ply-frozen true and "
+                                     "--init-ply-frozen-inplane true");
+        if (!(cfg.frozen_split_min_width > 0.0f))
+            throw std::runtime_error("--frozen-split-min-width must be > 0 (m)");
+        if (cfg.frozen_split_cap <= 0 || cfg.frozen_split_cap >= cfg.cap_max)
+            throw std::runtime_error("--frozen-split-cap must lie in (0, --cap-max)");
+        if (!(cfg.frozen_split_top_fraction >= 0.0f && cfg.frozen_split_top_fraction <= 1.0f))
+            throw std::runtime_error("--frozen-split-top-fraction must lie in [0, 1]");
+    }
     if (cfg.progressive_resolution) resolution_setpoints(cfg);
     if (cfg.progressive_resolution && cfg.progressive_splat_budget)
         progressive::resolve_budget(resolution_setpoints(cfg), cfg.progressive_splat_budget_schedule, 1, cfg.cap_max);
@@ -1774,10 +1838,40 @@ void TrainerSession::setup_engine_steps() {
                   tv(seed.features_dc, {cap, 3}),
                   tv(seed.features_sh, {cap, K, 3}),
                   cfg.sb_lobes);
+    // Local patch (gsplat_tartu #87): copy the --init-ply rows to hold them.
+    engine_freeze_rows(seed.num_frozen);
+    if (seed.num_frozen > 0)
+        log("init_ply_frozen: holding the geometry and opacity of the first " +
+            std::to_string(seed.num_frozen) + " splats fixed; their colour trains");
+    if (cfg.init_ply_frozen_inplane && seed.num_frozen > 0) {  // local patch (gsplat_tartu #98)
+        // The slide is metres of the dataset frame; the splats live in the training frame.
+        const float rs = cfg.relative_scale.value_or(1.0f);
+        engine_set_frozen_inplane(true, cfg.init_ply_inplane_slide * rs);
+        log("init_ply_frozen_inplane: held splats keep height, normal, thickness and opacity; "
+            "in-plane slide <= " + std::to_string(cfg.init_ply_inplane_slide) + " m (" +
+            std::to_string(cfg.init_ply_inplane_slide * rs) + " training units), "
+            "in-plane width >= 0.7x, length <= 4x, area >= 1x start (inplane v2), "
+            "turn about the normal free");
+    }
+    if (cfg.init_ply_frozen_split && seed.num_frozen > 0) {  // local patch (gsplat_tartu #98 DR1)
+        const float rs = cfg.relative_scale.value_or(1.0f);
+        engine_set_frozen_split(true, cfg.frozen_split_min_width * rs, cfg.frozen_split_until,
+                                (int64_t)cfg.frozen_split_cap, cfg.frozen_split_top_fraction);
+        log("init_ply_frozen_split: held splats split in their plane until step " +
+            std::to_string(cfg.frozen_split_until) + " while width > 2 x " +
+            std::to_string(cfg.frozen_split_min_width) + " m; at most " +
+            std::to_string(cfg.frozen_split_cap) + " held, free budget " +
+            std::to_string((long long)cfg.cap_max - (long long)cfg.frozen_split_cap) +
+            "; bar " + (cfg.frozen_split_top_fraction > 0.0f
+                            ? "none; top " + std::to_string(cfg.frozen_split_top_fraction) +
+                                  " of the held rows by score split each refine step"
+                            : std::string("free splats' split bar of the step")));
+    }
 
     // Binning granularity for the splat-tile intersection (0 = automatic).
     engine_set_bin_tile_size(cfg.bin_tile_size);
     setup_region();
+    if (std::string m = setup_road_slab(cfg, ds); !m.empty()) log(m);  // local patch (gsplat_tartu #93)
     // Pixels showing only what lies outside the region train nothing the
     // merge keeps, and pull splats in front of the camera to explain them.
     _region_masks = apply_region_masks(ds, has_mask, out_dir / "roi_masks");
@@ -2020,6 +2114,23 @@ SeedSplats TrainerSession::seed_world(const ColorResolution& color) {
     const std::string ply = find_splat_ply(cfg.init_ply).first;
     SeedSplats s = seed_splats_from_ply(ply, cfg, color);
     const int64_t from_ply = s.num;
+    if (cfg.init_ply_frozen) {  // local patch (gsplat_tartu #87, #93 v2)
+        // Over cap_max the reader keeps the most opaque rows in another order;
+        // the held rows must be the PLY's rows in file order, all of them.
+        if (from_ply >= (int64_t)cfg.cap_max)
+            throw std::runtime_error("--init-ply-frozen needs --cap-max above the PLY's " +
+                                     std::to_string(from_ply) + " rows");
+        s.num_frozen = from_ply;
+    }
+    if (cfg.init_ply_frozen && cfg.init_ply_frozen_split) {  // local patch (gsplat_tartu #98 DR1)
+        // The held rows grow up to frozen_split_cap; the points fill only the free budget.
+        if (from_ply > (int64_t)cfg.frozen_split_cap)
+            throw std::runtime_error("--frozen-split-cap below the PLY's " + std::to_string(from_ply) +
+                                     " held rows");
+        TrainConfig sub = cfg;
+        sub.cap_max = (int)(s.num + ((int64_t)cfg.cap_max - (int64_t)cfg.frozen_split_cap));
+        if (cfg.init_ply_add_points) append_point_seeds(s, ds.points, sub, color, &post);
+    } else
     if (cfg.init_ply_add_points) append_point_seeds(s, ds.points, cfg, color, &post);
     log(lfmt(lmsg::seeded_from_ply,
              {ply, (long long)from_ply, (long long)(s.num - from_ply)}));

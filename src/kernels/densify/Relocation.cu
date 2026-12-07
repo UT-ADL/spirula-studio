@@ -4,6 +4,7 @@
 
 #include "kernels/densify/DensifyQuantCopy.cuh"
 #include "kernels/densify/DensifyInternal.cuh"
+#include "core/FrozenRows.h"
 
 #include <algorithm>
 
@@ -191,6 +192,7 @@ __global__ void compute_relocation_mask_kernel(
     bool dead_by_opacity,
     const float* __restrict__ max_weight,
     float min_weight,
+    int64_t n_frozen,  // local patch (gsplat_tartu #87): rows [0, n_frozen) never die
     bool* __restrict__ masks,
     int32_t* __restrict__ num_relocate,
     int32_t* __restrict__ relocate_indices
@@ -217,6 +219,7 @@ __global__ void compute_relocation_mask_kernel(
             && visit_unrendered_steps(visit_counters[idx]) >= dead_after_steps;
         bool relocate = is_low_opac || !is_finite || is_stale
             || SlangDensify::splat_scale_is_dead(scale);
+        if ((int64_t)idx < n_frozen) relocate = false;
 
         masks[idx] = !relocate;
 
@@ -307,6 +310,7 @@ int64_t relocate_splats_with_long_axis_split_tensor(
         dead_by_opacity,
         max_weight.data_ptr(),
         min_weight,
+        frozen_rows(),
         mask,
         num_relocate_ptr,
         dst_indices
@@ -413,15 +417,18 @@ int64_t add_splats_with_long_axis_split_tensor(
     DeviceVector<float2> weights = sample_weights.data_ptr()
         ? sample_weights : densify_accum_buffer;
     const bool floor = min_split_opacity > 0.0f;
+    // Local patch (gsplat_tartu #87): frozen rows draw as zero weight, so
+    // past the eligible ones the draw would return them; count and stop there.
+    const bool count_eligible = floor || frozen_rows() > 0;
     uint32_t num_eligible = 0;
     int32_t* split_indices = weighted_sample_without_replacement_internal(
         cur_num_splats, (float*)weights.data_ptr(),
         nullptr, num_new_splats, seed,
-        floor ? &num_eligible : nullptr,
+        count_eligible ? &num_eligible : nullptr,
         floor ? opacs.data_ptr() : nullptr, floor ? split_floor_logit(min_split_opacity) : 0.0f,
         oversize_accum.data_ptr(), oversize_blend);
     // Past the splats over the floor the draw returns ones under it.
-    if (floor) num_new_splats = std::min<int64_t>(num_new_splats, num_eligible);
+    if (count_eligible) num_new_splats = std::min<int64_t>(num_new_splats, num_eligible);
     if (num_new_splats == 0)
         return 0;
 

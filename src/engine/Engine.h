@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/Tensor.h"
+#include "core/FrozenSplit.h"  // local patch (gsplat_tartu #98 DR1)
 
 #include <future>
 #include <mutex>
@@ -63,6 +64,75 @@ void set_data_3dgs(
     TorchTensorView features_sh,
     int sb_lobes
 );
+
+// Local patch (gsplat_tartu #93, kernels/densify/RoadSlab.cu): the road clamp.
+// cells [ny][nx][4] = road height, normal (dataset frame; NaN height = not road),
+// copied now; nx = 0 turns it off. Apply after every optimizer + densify pass.
+struct RoadSlabParams {
+    int nx = 0, ny = 0;
+    double x0 = 0, y0 = 0, cell = 1, center[3] = {0, 0, 0}, scale = 1;
+    float half = 0, opacity = 0, thickness = 0;
+};
+void engine_set_road_slab(const RoadSlabParams& p, const float* cells);
+void engine_apply_road_slab();
+
+// Local patch (gsplat_tartu #87, core/FrozenRows.h): hold the geometry and
+// opacity of rows [0, n) fixed. Call after set_data_3dgs; it copies those rows
+// as they are now. n = 0 releases the copy.
+void engine_freeze_rows(int64_t n);
+// Writes the copy back; run after every optimizer + densify pass.
+void engine_restore_frozen_rows();
+// Local patch (gsplat_tartu #98, kernels/densify/FrozenInplane.cu): after
+// engine_freeze_rows, on = true makes engine_restore_frozen_rows keep only the
+// out-of-plane state of the held rows: position along the start normal (thin
+// axis), the normal, the thin scale and the opacity. In the plane a row may
+// slide up to slide (training-frame units) from its start, turn about its
+// normal, and change its two in-plane sizes with width >= 0.7x start, length
+// <= 4x start, area >= start area (inplane v2).
+// engine_freeze_rows resets it to off.
+void engine_set_frozen_inplane(bool on, float slide);
+// The kernel: copy = the block of engine_freeze_rows (means, quats, scales,
+// opacities of rows [0, n), in that order, each array `stride` rows long;
+// stride = n unless --init-ply-frozen-split reserved room for more rows).
+void frozen_inplane_restore(int64_t n, int64_t stride, const void* copy, float3* means,
+                            float4* quats, float3* scales, float* opac, float slide,
+                            float log_min_width, float log_max_length);
+
+// Local patch (gsplat_tartu #98 DR1, kernels/densify/FrozenSplit.cu): held rows
+// may split in their plane. The held rows stay the prefix [0, frozen_rows()):
+// a split appends its second child at row n (the old first free row moves to
+// the end of the store), so every rule that reads frozen_rows() (restore,
+// in-plane projection, never dead / never drawn, no noise, slab skip, v3
+// trainable counts) covers the children with no other change.
+// After engine_set_frozen_inplane(true, ...): on = true reserves the start-copy
+// block for `cap` held rows. min_width (training units): a held row splits only
+// while its smaller in-plane size exceeds 2 x min_width. Splits happen at
+// refine steps < until. top_fraction 0 = a held row splits when its densify
+// score reaches the bar of the free splats drawn as split sources in the same
+// refine step; F > 0 (roaddyn2) = the held rows are ranked among themselves by
+// that score and the top ceil(F x held rows) split, no bar from the free splats.
+// Split parents are first brought back into their start box (roaddyn2, see
+// FrozenSplit.cu), so children never start larger than their parent's start.
+// engine_freeze_rows resets it to off.
+struct FrozenSplitSettings {
+    bool on = false;
+    float min_width = 0.0f;
+    int until = 0;
+    int64_t cap = 0;
+    float top_fraction = 0.0f;
+    float len_factor = 0.6f;          // child long size = 0.6 x parent long size
+    float off_factor = 1.0f / 2.8f;   // child centre = parent centre +- long size / 2.8
+};
+void engine_set_frozen_split(bool on, float min_width, int until, int64_t cap, float top_fraction);
+const FrozenSplitSettings& frozen_split_settings();
+// roaddyn2: the start log-scales of the held rows [0, frozen_rows()) on the device.
+const float3* frozen_start_scales();
+// The free rows' growth ceiling: max_rows - (cap - held rows) while splitting
+// is on (so free rows never take the held rows' reserve), else max_rows.
+int64_t frozen_split_free_cap(int64_t max_rows);
+// Splits held rows (host list `parents`, each < n) of a store of N rows; returns
+// the rows added (= parents). Updates the start copy and frozen_rows().
+int64_t engine_frozen_split(const FrozenSplitArrays& a, int64_t N, const std::vector<int32_t>& parents);
 
 // The region the run may grow in (data/RegionProgram.h): program [n, 6, 4],
 // field nodes [m, 8] and seeds [k, 4], a camera field (labels = index) for
