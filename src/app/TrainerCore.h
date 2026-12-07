@@ -98,6 +98,9 @@ struct SeedSplats {
     // [cap, K, 3], K = ColorBasis{sh_degree, sb_lobes}.coeffs(): zero bands,
     // then lobes seeded by core/SphericalBeta.h.
     std::vector<float> features_sh;
+    // Local patch (gsplat_tartu #87): rows [0, num_frozen) are held fixed
+    // (--init-ply-frozen); 0 when nothing is.
+    int64_t num_frozen = 0;
 };
 
 SeedSplats seed_splats(const ColmapPoints3D& pts, const TrainConfig& cfg,

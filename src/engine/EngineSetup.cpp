@@ -4,6 +4,7 @@
 #include "engine/EngineCommon.h"
 #include "engine/EngineInternal.h"
 #include "engine/EngineState.h"
+#include "core/FrozenRows.h"
 
 #include <stdexcept>
 
@@ -62,6 +63,54 @@ void set_data_3dgs(
     engine().world.initialized = true;
 }
 
+
+
+// Local patch (gsplat_tartu #87). One device block holding the frozen rows'
+// means, quats, scales and opacities, in that order.
+static void* g_frozen_copy = nullptr;
+
+static size_t _frozen_bytes(int64_t n) {
+    return (size_t)n * (sizeof(float3) + sizeof(float4) + sizeof(float3) + sizeof(float));
+}
+
+// Copies rows [0, n) of the four geometry arrays to (to_copy) or from the block.
+static void _frozen_transfer(int64_t n, bool to_copy) {
+    auto& w = engine().world;
+    char* c = (char*)g_frozen_copy;
+    void* arr[4] = {w.means.data_ptr(), w.quats.data_ptr(), w.scales.data_ptr(),
+                    w.opacities.data_ptr()};
+    const size_t row[4] = {sizeof(float3), sizeof(float4), sizeof(float3), sizeof(float)};
+    for (int k = 0; k < 4; k++) {
+        const size_t bytes = (size_t)n * row[k];
+        if (to_copy)
+            backend::memcpy_async(c, arr[k], bytes, backend::MemcpyKind::DeviceToDevice);
+        else
+            backend::memcpy_async(arr[k], c, bytes, backend::MemcpyKind::DeviceToDevice);
+        c += bytes;
+    }
+}
+
+void engine_freeze_rows(int64_t n) {
+    if (g_frozen_copy) {
+        backend::device_free(g_frozen_copy);
+        g_frozen_copy = nullptr;
+    }
+    frozen_rows() = 0;
+    if (n <= 0) return;
+    if (!engine().world.initialized || n > engine().cur_num_splats)
+        throw std::runtime_error("engine_freeze_rows: " + std::to_string(n) +
+                                 " rows asked, the splat store holds " +
+                                 std::to_string(engine().cur_num_splats));
+    g_frozen_copy = backend::device_malloc(_frozen_bytes(n));
+    if (!g_frozen_copy) backend::throw_out_of_memory(_frozen_bytes(n), "frozen init_ply rows");
+    _frozen_transfer(n, /*to_copy=*/true);
+    frozen_rows() = n;
+}
+
+void engine_restore_frozen_rows() {
+    if (frozen_rows() > 0 && g_frozen_copy)
+        _frozen_transfer(frozen_rows(), /*to_copy=*/false);
+}
 
 void engine_set_region(TorchTensorView program, TorchTensorView field_bvh,
                        TorchTensorView field_seeds, TorchTensorView camera_bvh,
