@@ -3,6 +3,7 @@
 // Part of the Densify family -- see DensifyCommon.cuh.
 
 #include "kernels/densify/DensifyQuantCopy.cuh"
+#include "core/FrozenRows.h"  // local patch (gsplat_tartu #98)
 
 // ================
 // MCMC Relocation
@@ -610,10 +611,11 @@ __global__ void revised_add_noise_3dgs_kernel(
     const float4* __restrict__ quats,
     const float* __restrict__ logit_opacs,
     const float* __restrict__ peak_weight,  // null: gate on opacity alone
-    float peak_weight_scale
+    float peak_weight_scale,
+    int64_t n_frozen  // local patch (gsplat_tartu #98): held --init-ply rows get no noise
 ) {
     size_t idx = blockIdx.x * blockDim.x + threadIdx.x;
-    if (idx >= num_splats)
+    if (idx >= num_splats || (int64_t)idx < n_frozen)
         return;
 
     SlangDensify::revised_add_noise_3dgs(
@@ -688,7 +690,8 @@ void revised_add_noise_tensor(
         quats.data_ptr(),
         opacs.data_ptr(),
         peak_weight.data_ptr(),
-        peak_weight_scale
+        peak_weight_scale,
+        frozen_rows()
     );
     CHECK_DEVICE_ERROR(cudaGetLastError());
 }

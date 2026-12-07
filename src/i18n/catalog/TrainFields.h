@@ -2432,6 +2432,12 @@ SS_MSG_EN(road_slab_opacity_help, "Smallest opacity of a splat in the road slab.
 SS_MSG_EN(init_ply_frozen, "Hold the PLY's splats fixed");
 SS_MSG_EN(init_ply_frozen_help,
     "Splats read from init_ply keep their position, rotation, scale and opacity and are never split or relocated; only their colour trains.");
+// Local patch (gsplat_tartu #98), English only.
+SS_MSG_EN(init_ply_frozen_inplane, "Let held PLY splats change shape in their plane");
+SS_MSG_EN(init_ply_frozen_inplane_help,
+    "Held splats keep height, normal, thickness and opacity; they may slide in their plane, turn about the normal and change shape in it (width >= 0.7x, length <= 4x, area >= 1x).");
+SS_MSG_EN(init_ply_inplane_slide, "In-plane slide of held PLY splats (m)");
+SS_MSG_EN(init_ply_inplane_slide_help, "Largest distance a held splat may move in its plane from its start, in metres of the dataset frame.");
 
 SS_MSG(partition,
     EN("Partition file"), JA("分割ファイル"), ZH_HANS("分区文件"), ZH_HANT("分區檔案"),

@@ -1215,6 +1215,13 @@ void TrainerSession::check_config() {
         throw std::runtime_error("--init-ply-frozen is patched for the CUDA backend only");
 #endif
     }
+    // Local patch (gsplat_tartu #98): in-plane freedom of the held rows.
+    if (cfg.init_ply_frozen_inplane) {
+        if (!cfg.init_ply_frozen)
+            throw std::runtime_error("--init-ply-frozen-inplane needs --init-ply-frozen true");
+        if (!(cfg.init_ply_inplane_slide >= 0.0f))
+            throw std::runtime_error("--init-ply-inplane-slide must be >= 0 (m)");
+    }
     if (cfg.validation_fraction > 0)
         log(lmsg::warn_validation_unported.get());
     if (cfg.progressive_resolution) resolution_setpoints(cfg);
@@ -1667,6 +1674,16 @@ void TrainerSession::setup_engine_steps() {
     if (seed.num_frozen > 0)
         log("init_ply_frozen: holding the geometry and opacity of the first " +
             std::to_string(seed.num_frozen) + " splats fixed; their colour trains");
+    if (cfg.init_ply_frozen_inplane && seed.num_frozen > 0) {  // local patch (gsplat_tartu #98)
+        // The slide is metres of the dataset frame; the splats live in the training frame.
+        const float rs = cfg.relative_scale.value_or(1.0f);
+        engine_set_frozen_inplane(true, cfg.init_ply_inplane_slide * rs);
+        log("init_ply_frozen_inplane: held splats keep height, normal, thickness and opacity; "
+            "in-plane slide <= " + std::to_string(cfg.init_ply_inplane_slide) + " m (" +
+            std::to_string(cfg.init_ply_inplane_slide * rs) + " training units), "
+            "in-plane width >= 0.7x, length <= 4x, area >= 1x start (inplane v2), "
+            "turn about the normal free");
+    }
 
     // Binning granularity for the splat-tile intersection (0 = automatic).
     engine_set_bin_tile_size(cfg.bin_tile_size);

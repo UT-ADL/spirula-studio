@@ -80,6 +80,20 @@ void engine_apply_road_slab();
 void engine_freeze_rows(int64_t n);
 // Writes the copy back; run after every optimizer + densify pass.
 void engine_restore_frozen_rows();
+// Local patch (gsplat_tartu #98, kernels/densify/FrozenInplane.cu): after
+// engine_freeze_rows, on = true makes engine_restore_frozen_rows keep only the
+// out-of-plane state of the held rows: position along the start normal (thin
+// axis), the normal, the thin scale and the opacity. In the plane a row may
+// slide up to slide (training-frame units) from its start, turn about its
+// normal, and change its two in-plane sizes with width >= 0.7x start, length
+// <= 4x start, area >= start area (inplane v2).
+// engine_freeze_rows resets it to off.
+void engine_set_frozen_inplane(bool on, float slide);
+// The kernel: copy = the block of engine_freeze_rows (means, quats, scales,
+// opacities of rows [0, n), packed in that order).
+void frozen_inplane_restore(int64_t n, const void* copy, float3* means, float4* quats,
+                            float3* scales, float* opac, float slide, float log_min_width,
+                            float log_max_length);
 
 // The region the run may grow in (data/RegionProgram.h): program [n, 6, 4],
 // field nodes [m, 8] and seeds [k, 4], a camera field (labels = index) for
