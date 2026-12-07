@@ -327,6 +327,7 @@ static void _engine_step_optim_and_densify(
         SplatStageTimer stage_timer;
         num_added = engine_densify_step(step, max_steps, cfg.densify);
     }
+    engine_apply_road_slab();  // local patch (gsplat_tartu #93); no-op without --road-slab
     // Local patch (gsplat_tartu #87): undo whatever the optimizer, the
     // regularisers, the clip, the noise or the opacity decay did to the
     // frozen --init-ply rows. Their colour keeps its update.

@@ -2678,6 +2678,15 @@ SS_MSG(init_ply_add_points_help,
     RU("Сначала загружает PLY, затем добавляет начальные точки до лимита сплатов. Полезно после добавления фото; без init_ply не действует."),
     TR("Önce PLY’yi yükler, sonra splat sınırına kadar başlangıç noktaları ekler. Fotoğraf ekledikten sonra yararlıdır; init_ply yoksa etkisizdir."));
 
+// Local patch (gsplat_tartu #93), English only.
+SS_MSG_EN(road_slab, "Road slab file");
+SS_MSG_EN(road_slab_help, "Grid of road height and normal (gsplat_tartu road_slab.py). Splats centred in the slab are held opaque, thin and along the normal.");
+SS_MSG_EN(road_slab_half, "Road slab half height (m)");
+SS_MSG_EN(road_slab_half_help, "Splat centres within this vertical distance of the road height are in the slab.");
+SS_MSG_EN(road_slab_thickness, "Road slab splat thickness (m)");
+SS_MSG_EN(road_slab_thickness_help, "Largest thinnest scale of a splat in the road slab.");
+SS_MSG_EN(road_slab_opacity, "Road slab opacity floor");
+SS_MSG_EN(road_slab_opacity_help, "Smallest opacity of a splat in the road slab.");
 // Local patch (gsplat_tartu #87), English only.
 SS_MSG_EN(init_ply_frozen, "Hold the PLY's splats fixed");
 SS_MSG_EN(init_ply_frozen_help,
