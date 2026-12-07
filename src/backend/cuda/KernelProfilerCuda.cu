@@ -96,10 +96,12 @@ const char* name_for(const void* func) {
     auto it = st.names.find(func);
     if (it != st.names.end()) return it->second;
     const char* mangled = nullptr;
+#if CUDART_VERSION >= 12030
     if (cudaFuncGetName(&mangled, func) != cudaSuccess) {
         cudaGetLastError();
         mangled = nullptr;
     }
+#endif  // local patch (gsplat_tartu #18): CUDA 12.1 on the cluster has no cudaFuncGetName; profiler names only
     st.interned.push_back(short_name(mangled));
     const char* interned = st.interned.back().c_str();
     st.names.emplace(func, interned);
