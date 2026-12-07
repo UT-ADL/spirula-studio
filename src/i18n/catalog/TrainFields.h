@@ -2678,6 +2678,11 @@ SS_MSG(init_ply_add_points_help,
     RU("Сначала загружает PLY, затем добавляет начальные точки до лимита сплатов. Полезно после добавления фото; без init_ply не действует."),
     TR("Önce PLY’yi yükler, sonra splat sınırına kadar başlangıç noktaları ekler. Fotoğraf ekledikten sonra yararlıdır; init_ply yoksa etkisizdir."));
 
+// Local patch (gsplat_tartu #87), English only.
+SS_MSG_EN(init_ply_frozen, "Hold the PLY's splats fixed");
+SS_MSG_EN(init_ply_frozen_help,
+    "Splats read from init_ply keep their position, rotation, scale and opacity and are never split or relocated; only their colour trains.");
+
 SS_MSG(partition,
     EN("Partition file"), JA("分割ファイル"), ZH_HANS("分区文件"), ZH_HANT("分區檔案"),
     KO("분할 파일"), DE("Partitionsdatei"), FR("Fichier de partition"),

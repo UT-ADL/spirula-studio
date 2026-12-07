@@ -327,6 +327,10 @@ static void _engine_step_optim_and_densify(
         SplatStageTimer stage_timer;
         num_added = engine_densify_step(step, max_steps, cfg.densify);
     }
+    // Local patch (gsplat_tartu #87): undo whatever the optimizer, the
+    // regularisers, the clip, the noise or the opacity decay did to the
+    // frozen --init-ply rows. Their colour keeps its update.
+    engine_restore_frozen_rows();
     engine().fwd.accum_weight = DeviceVector<float>();
     engine().fwd.accum_mode = DensifyAccumMode::None;
 

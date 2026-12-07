@@ -1207,6 +1207,20 @@ void TrainerSession::check_config() {
         log(lmsg::warn_init_ply_ignored.get());
     else if (!cfg.init_ply.empty())
         find_splat_ply(cfg.init_ply);  // before the dataset is parsed, not after
+    // Local patch (gsplat_tartu #87): the paths that hold frozen rows fixed.
+    if (cfg.init_ply_frozen) {
+        if (cfg.init_ply.empty())
+            throw std::runtime_error("--init-ply-frozen needs --init-ply");
+        if (!cfg.resume.empty())
+            throw std::runtime_error("--init-ply-frozen cannot be used with --resume "
+                                     "(a checkpoint does not record which rows are frozen)");
+        if (!cfg.use_revised_densification)
+            throw std::runtime_error("--init-ply-frozen needs --use-revised-densification true "
+                                     "(the MCMC relocation path is not patched)");
+#ifdef SS_BACKEND_VULKAN
+        throw std::runtime_error("--init-ply-frozen is patched for the CUDA backend only");
+#endif
+    }
     if (cfg.progressive_resolution) resolution_setpoints(cfg);
     if (cfg.progressive_resolution && cfg.progressive_splat_budget)
         progressive::resolve_budget(resolution_setpoints(cfg), cfg.progressive_splat_budget_schedule, 1, cfg.cap_max);
@@ -1774,6 +1788,11 @@ void TrainerSession::setup_engine_steps() {
                   tv(seed.features_dc, {cap, 3}),
                   tv(seed.features_sh, {cap, K, 3}),
                   cfg.sb_lobes);
+    // Local patch (gsplat_tartu #87): copy the --init-ply rows to hold them.
+    engine_freeze_rows(seed.num_frozen);
+    if (seed.num_frozen > 0)
+        log("init_ply_frozen: holding the geometry and opacity of the first " +
+            std::to_string(seed.num_frozen) + " splats fixed; their colour trains");
 
     // Binning granularity for the splat-tile intersection (0 = automatic).
     engine_set_bin_tile_size(cfg.bin_tile_size);
@@ -2020,6 +2039,7 @@ SeedSplats TrainerSession::seed_world(const ColorResolution& color) {
     const std::string ply = find_splat_ply(cfg.init_ply).first;
     SeedSplats s = seed_splats_from_ply(ply, cfg, color);
     const int64_t from_ply = s.num;
+    if (cfg.init_ply_frozen) s.num_frozen = from_ply;  // local patch (gsplat_tartu #87)
     if (cfg.init_ply_add_points) append_point_seeds(s, ds.points, cfg, color, &post);
     log(lfmt(lmsg::seeded_from_ply,
              {ply, (long long)from_ply, (long long)(s.num - from_ply)}));

@@ -146,6 +146,7 @@ inline bool train_choice_valid(const std::string& value, const char* choices) {
     X(std::string, seed_pointcloud, "", "dataset", "basic", "<data>/<file>.ply") \
     X(std::string, init_ply, "", "dataset", "basic", "<file>.ply")           \
     X(bool, init_ply_add_points, false, "dataset", "advanced", "")           \
+    X(bool, init_ply_frozen, false, "dataset", "advanced", "")               \
     X(std::string, partition, "", "dataset", "advanced", "<file>.json")      \
     X(int, partition_part, -1, "dataset", "advanced", "")                    \
     X(std::string, roi_region, "", "dataset", "advanced", "<data>/<file>.json") \

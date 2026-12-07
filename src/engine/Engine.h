@@ -64,6 +64,13 @@ void set_data_3dgs(
     int sb_lobes
 );
 
+// Local patch (gsplat_tartu #87, core/FrozenRows.h): hold the geometry and
+// opacity of rows [0, n) fixed. Call after set_data_3dgs; it copies those rows
+// as they are now. n = 0 releases the copy.
+void engine_freeze_rows(int64_t n);
+// Writes the copy back; run after every optimizer + densify pass.
+void engine_restore_frozen_rows();
+
 // The region the run may grow in (data/RegionProgram.h): program [n, 6, 4],
 // field nodes [m, 8] and seeds [k, 4], a camera field (labels = index) for
 // normals, sample pattern [s, 4]; copied now. Empty program clears it.

@@ -3,6 +3,7 @@
 // Part of the Densify family -- see DensifyCommon.cuh.
 
 #include "kernels/densify/DensifyInternal.cuh"
+#include "core/FrozenRows.h"
 
 // ================
 // Quantile / Median Normalization
@@ -294,6 +295,7 @@ __global__ void compute_efraimidis_spirakis_weight_kernel(
     float floor_logit,
     const float* oversize_accum,   // [numel]; null draws on `weights` alone
     float oversize_blend,
+    int64_t n_frozen,  // local patch (gsplat_tartu #87): rows [0, n_frozen) are never drawn
     float* out_weights,
     int32_t* num_eligible  // null to skip counting
 ) {
@@ -318,6 +320,8 @@ __global__ void compute_efraimidis_spirakis_weight_kernel(
         w = 0.0f;
     // `!(>=)` so a NaN opacity fails the floor too.
     if (floor_opacities != nullptr && !(floor_opacities[idx] >= floor_logit))
+        w = 0.0f;
+    if (idx < n_frozen)
         w = 0.0f;
     out_weights[idx] = w;
     // Strictly negative: a positive weight the mask admits. -0.0 is not one.
@@ -370,6 +374,7 @@ int32_t* weighted_sample_without_replacement_internal(
         floor_logit,
         oversize_accum,
         oversize_blend,
+        frozen_rows(),
         sorting_values,
         d_eligible
     );
