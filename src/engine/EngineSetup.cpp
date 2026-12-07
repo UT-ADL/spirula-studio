@@ -6,6 +6,7 @@
 #include "engine/EngineState.h"
 #include "core/FrozenRows.h"
 
+#include <cmath>
 #include <stdexcept>
 
 
@@ -68,6 +69,9 @@ void set_data_3dgs(
 // Local patch (gsplat_tartu #87). One device block holding the frozen rows'
 // means, quats, scales and opacities, in that order.
 static void* g_frozen_copy = nullptr;
+// Local patch (gsplat_tartu #98): in-plane freedom of the held rows.
+static bool g_frozen_inplane = false;
+static float g_frozen_slide = 0.0f;
 
 static size_t _frozen_bytes(int64_t n) {
     return (size_t)n * (sizeof(float3) + sizeof(float4) + sizeof(float3) + sizeof(float));
@@ -96,6 +100,8 @@ void engine_freeze_rows(int64_t n) {
         g_frozen_copy = nullptr;
     }
     frozen_rows() = 0;
+    g_frozen_inplane = false;  // local patch (gsplat_tartu #98)
+    g_frozen_slide = 0.0f;
     if (n <= 0) return;
     if (!engine().world.initialized || n > engine().cur_num_splats)
         throw std::runtime_error("engine_freeze_rows: " + std::to_string(n) +
@@ -107,9 +113,25 @@ void engine_freeze_rows(int64_t n) {
     frozen_rows() = n;
 }
 
+void engine_set_frozen_inplane(bool on, float slide) {
+    if (on && !(frozen_rows() > 0 && g_frozen_copy))
+        throw std::runtime_error("engine_set_frozen_inplane: no held rows");
+    if (on && !(slide >= 0.0f))
+        throw std::runtime_error("engine_set_frozen_inplane: slide must be >= 0");
+    g_frozen_inplane = on;
+    g_frozen_slide = on ? slide : 0.0f;
+}
+
 void engine_restore_frozen_rows() {
-    if (frozen_rows() > 0 && g_frozen_copy)
-        _frozen_transfer(frozen_rows(), /*to_copy=*/false);
+    if (!(frozen_rows() > 0 && g_frozen_copy)) return;
+    if (g_frozen_inplane) {  // local patch (gsplat_tartu #98)
+        auto& w = engine().world;
+        frozen_inplane_restore(frozen_rows(), g_frozen_copy, w.means.data_ptr(),
+                               w.quats.data_ptr(), w.scales.data_ptr(), w.opacities.data_ptr(),
+                               g_frozen_slide, logf(0.7f), logf(4.0f));
+        return;
+    }
+    _frozen_transfer(frozen_rows(), /*to_copy=*/false);
 }
 
 void engine_set_region(TorchTensorView program, TorchTensorView field_bvh,
