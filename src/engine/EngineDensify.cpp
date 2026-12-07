@@ -5,6 +5,7 @@
 #include "engine/EngineInternal.h"
 #include "engine/EngineState.h"
 #include "core/Env.h"
+#include "core/FrozenRows.h"  // v3: trainable_count
 
 #include <algorithm>
 #include <cmath>
@@ -541,7 +542,7 @@ int engine_densify_step(int step, int max_steps, const DensifyConfig& cfg) {
 
     int num_added = 0;
     const int64_t split_budget = cfg.max_split_fraction < 1.0f
-        ? std::max<int64_t>(1, (int64_t)(cfg.max_split_fraction * (float)cur_num_splats))
+        ? std::max<int64_t>(1, (int64_t)(cfg.max_split_fraction * trainable_count(cur_num_splats)))
         : 0;
     int64_t num_dead = 0, num_relocated = 0;
 
@@ -602,7 +603,7 @@ int engine_densify_step(int step, int max_steps, const DensifyConfig& cfg) {
         // Too many dead at once is a scene whose splats all weigh little, not
         // one with many to spare: back the weight test off, lowest first.
         if (dv_max_weight.data_ptr() != nullptr && cfg.max_dead_fraction > 0.0f) {
-            const float dead = (float)num_dead / (float)std::max<int64_t>(cur_num_splats, 1);
+            const float dead = (float)num_dead / trainable_count(cur_num_splats);  // v3
             const float f = dead > cfg.max_dead_fraction
                 ? std::max(std::sqrt(cfg.max_dead_fraction / dead), 0.5f) : 1.1f;
             mw.dead_below = std::clamp(min_weight * f, min_weight_floor, cfg.min_weight);

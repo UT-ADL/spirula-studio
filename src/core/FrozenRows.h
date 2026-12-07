@@ -20,3 +20,12 @@ inline int64_t& frozen_rows() {
     static int64_t n = 0;
     return n;
 }
+
+// v3 (gsplat_tartu #93): the per-splat regulariser weights (divided by the
+// splat count) and the densify fractions count only the trainable rows, so a
+// run with held seed rows regularises and densifies the rest of the scene as a
+// run without them.
+inline float trainable_count(int64_t n) {
+    const int64_t t = n - frozen_rows();
+    return (float)(t > 0 ? t : 1);
+}

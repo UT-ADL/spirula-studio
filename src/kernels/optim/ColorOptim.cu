@@ -3,6 +3,7 @@
 // Part of the Optimizer family -- see OptimizerCommon.cuh.
 
 #include "kernels/optim/OptimizerCommon.cuh"
+#include "core/FrozenRows.h"  // v3: trainable_count
 
 // ================
 // Adam for linear RGB
@@ -219,7 +220,7 @@ void fused_adamtr_linear_rgb_optim(
         eps,
         eps_tr,
         2.0f * dc_reg_weight / 3.0f,
-        2.0f * sh_reg_weight / (float)(3 * num_gs),
+        2.0f * sh_reg_weight / (3.0f * trainable_count(num_gs)),
         grad_scale,
         step
     );
@@ -264,7 +265,7 @@ void fused_adamtr_rgb_optim(
         eps,
         eps_tr,
         2.0f * dc_reg_weight / 3.0f,
-        2.0f * sh_reg_weight / (float)(3 * num_gs),
+        2.0f * sh_reg_weight / (3.0f * trainable_count(num_gs)),
         grad_scale,
         step
     );
@@ -387,7 +388,7 @@ void fused_adamtr_linear_rgb_sh_optim(
         1.0f - powf(beta2, step),
         eps,
         eps_tr,
-        2.0f * sh_reg_weight / (float)(3 * num_gs),
+        2.0f * sh_reg_weight / (3.0f * trainable_count(num_gs)),
         grad_scale,
         step
     );
@@ -440,7 +441,7 @@ void fused_adamtr_rgb_sh_optim(
         1.0f - powf(beta2, step),
         eps,
         eps_tr,
-        2.0f * sh_reg_weight / (float)(3 * num_gs),
+        2.0f * sh_reg_weight / (3.0f * trainable_count(num_gs)),
         grad_scale,
         step
     );

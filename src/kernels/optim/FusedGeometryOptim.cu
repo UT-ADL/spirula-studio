@@ -3,6 +3,7 @@
 // Part of the Optimizer family -- see OptimizerCommon.cuh.
 
 #include "kernels/optim/OptimizerCommon.cuh"
+#include "core/FrozenRows.h"  // v3: trainable_count
 #include "kernels/optim/ScreenSizeHinge.cuh"
 
 // ================
@@ -527,15 +528,15 @@ void fused_optim_3dgs_geometry(
         densify_score.data_ptr(),
         lr_means, lr_quats, lr_scales, lr_opacs, lr_features_dc,
         max_gauss_ratio,
-        scale_regularization_weight / (float)num_splats,
-        mcmc_opacity_reg_weight / (float)num_splats,
-        mcmc_scale_reg_weight / (float)num_splats,
-        erank_reg_weight / (float)num_splats,
-        erank_reg_weight_s3 / (float)num_splats,
-        quat_norm_reg_weight / (float)num_splats,
+        scale_regularization_weight / trainable_count(num_splats),
+        mcmc_opacity_reg_weight / trainable_count(num_splats),
+        mcmc_scale_reg_weight / trainable_count(num_splats),
+        erank_reg_weight / trainable_count(num_splats),
+        erank_reg_weight_s3 / trainable_count(num_splats),
+        quat_norm_reg_weight / trainable_count(num_splats),
         surfel,
         2.0f * dc_reg_weight / 3.0f,
-        2.0f * sh_reg_weight / (float)(3 * num_splats),
+        2.0f * sh_reg_weight / (3.0f * trainable_count(num_splats)),
         max_screen_size, max_screen_size_penalty,
         grad_scale,
         color_trust.eps_tr,
