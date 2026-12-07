@@ -41,7 +41,7 @@ Side branches (not part of `tartu`, kept for the record):
 | `--init-ply-frozen-split` | false | held rows may split (needs `--init-ply-frozen` and `--init-ply-frozen-inplane`) |
 | `--frozen-split-min-width <m>` | 0.02 | a held row splits only while its smaller in-plane sigma is above 2x this |
 | `--frozen-split-until <step>` | 15000 | held rows split only before this step |
-| `--frozen-split-cap <rows>` | 1500000 | most held rows; must lie in (PLY rows, `--cap-max`): at least the PLY's rows and below `--cap-max`; `--cap-max` minus this is the free splats' budget |
+| `--frozen-split-cap <rows>` | 1500000 | most held rows; at least the PLY's rows and below `--cap-max`; `--cap-max` minus this is the free splats' budget |
 | `--frozen-split-top-fraction <F>` | 0 | 0: a held row splits only when its score beats the free splats' bar; F > 0: the top F of the held rows by score split at each refine step |
 
 Lengths in metres are in the dataset frame and are multiplied by Spirula's
@@ -72,8 +72,8 @@ stays at its start value.
 
 - All rows held: without `--init-ply-add-points` every row comes from the
   PLY, the trainable count clamps to 1, and the regulariser weights of the
-  paths above are N times upstream's until free rows exist; with
-  `--init-ply-frozen-inplane` they act on the held rows.
+  paths above are N times upstream's until free rows exist. The SH term then acts on the held rows' colour
+  (colour always trains); with `--init-ply-frozen-inplane` the geometry terms act on them too.
 - A held split keeps the parent's render (visit) counter in both children;
   upstream's split resets both halves to 0.
 - Held splits are bounded by `--frozen-split-cap` and the store size only;
@@ -93,7 +93,7 @@ unchanged command line trains:
 
 `--sh-relative-step` acts only with linear splat colour (it is ANDed with the
 resolved `splat_color_is_linear`, which follows `image_color_is_linear`,
-default false); with sRGB photos and no colour flags it changes nothing.
+default false; colour declared linear in an EXR or TIFF file and `--preset hdr` also make it linear); with sRGB photos and no colour flags it changes nothing.
 With linear splat colour, `false` also sets `--features-sh-lr` to 1e-4
 unless that option is given; pass `--features-sh-lr` explicitly to keep an
 older rate.
