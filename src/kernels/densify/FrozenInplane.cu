@@ -133,17 +133,18 @@ __global__ void frozen_inplane_kernel(int64_t n, const float* __restrict__ cm,
 
 }  // namespace
 
-void frozen_inplane_restore(int64_t n, const void* copy, float3* means, float4* quats,
-                            float3* scales, float* opac, float slide, float log_min_width,
-                            float log_max_length) {
+void frozen_inplane_restore(int64_t n, int64_t stride, const void* copy, float3* means,
+                            float4* quats, float3* scales, float* opac, float slide,
+                            float log_min_width, float log_max_length) {
     if (n <= 0 || copy == nullptr) return;
+    if (stride < n) throw std::runtime_error("frozen_inplane_restore: stride below the held rows");
     if (!(log_min_width <= 0.0f && log_max_length >= 0.0f && log_min_width + log_max_length >= 0.0f))
         throw std::runtime_error("frozen_inplane_restore: need ln(min width) <= 0 <= ln(max length) "
                                  "and their sum >= 0");
     const float* cm = (const float*)copy;
-    const float* cq = cm + 3 * n;
-    const float* cs = cq + 4 * n;
-    const float* co = cs + 3 * n;
+    const float* cq = cm + 3 * stride;  // local patch (gsplat_tartu #98 DR1): stride = n without splits
+    const float* cs = cq + 4 * stride;
+    const float* co = cs + 3 * stride;
     frozen_inplane_kernel<<<_LAUNCH_ARGS_1D(n, 256)>>>(n, cm, cq, cs, co, means, quats, scales,
                                                        opac, slide, log_min_width, log_max_length);
     CHECK_DEVICE_ERROR(cudaGetLastError());

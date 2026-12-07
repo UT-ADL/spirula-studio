@@ -14,6 +14,12 @@
 // scale clip, noise and opacity decay. The densify kernels read the count so
 // that a frozen row is never chosen as dead (relocation target) and never
 // drawn as a split / clone source.
+//
+// Local patch (gsplat_tartu #98 DR1, --init-ply-frozen-split): held rows may
+// split. The count stays the whole state: a split appends its second child at
+// row n and moves the free row that stood there to the end of the store
+// (kernels/densify/FrozenSplit.cu), then the count grows by one. This is the
+// only place rows are reordered.
 #include <cstdint>
 
 inline int64_t& frozen_rows() {

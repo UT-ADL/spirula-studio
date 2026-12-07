@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <functional>  // local patch (gsplat_tartu #98 DR1)
 #include <vector>
 
 
@@ -204,6 +205,61 @@ static void _refine_stats(int64_t n, const DensifyConfig& cfg, float split_opaci
         stats.draw_under_floor = (float)(w_under / std::max(w_all, 1e-30));
     }
     stats.valid = true;
+}
+
+
+// Local patch (gsplat_tartu #98 DR1): which held rows split this refine step.
+// w = the draw weights (lane 0) of rows [0, n_before) as they were before the
+// free relocation; free_draws = free split sources drawn this step. The bar is
+// the free_draws-th largest positive free score (or the top_fraction quantile
+// of them); a held row splits when its weight reaches the bar, its smaller
+// in-plane size exceeds 2 x min_width, and it is among the highest-weight rows
+// allowed by the room (held cap, store) and the per-step split budget
+// (max_split_fraction of the held rows, the free splats' own rule).
+static std::vector<int32_t> _frozen_split_select(const std::vector<float>& w, int64_t n,
+                                                 int64_t n_before, int64_t free_draws,
+                                                 int64_t N, const DensifyConfig& cfg,
+                                                 float* bar_out, int64_t* cand_out) {
+    const auto& fs = frozen_split_settings();
+    std::vector<int32_t> out;
+    *bar_out = INFINITY;
+    *cand_out = 0;
+    std::vector<float> fw;
+    fw.reserve((size_t)std::max<int64_t>(0, n_before - n));
+    for (int64_t i = n; i < n_before; ++i)
+        if (std::isfinite(w[(size_t)i]) && w[(size_t)i] > 0.0f) fw.push_back(w[(size_t)i]);
+    int64_t k = fs.top_fraction > 0.0f ? (int64_t)std::ceil(fs.top_fraction * (double)fw.size())
+                                       : free_draws;
+    k = std::min<int64_t>(k, (int64_t)fw.size());
+    if (k <= 0) return out;
+    std::nth_element(fw.begin(), fw.begin() + (k - 1), fw.end(), std::greater<float>());
+    const float bar = fw[(size_t)(k - 1)];
+    *bar_out = bar;
+    std::vector<float3> sc((size_t)n);
+    backend::memcpy_sync(sc.data(), engine().world.scales.data_ptr(), (size_t)n * sizeof(float3),
+                         backend::MemcpyKind::DeviceToHost);
+    const float min_log = std::log(2.0f * fs.min_width);
+    std::vector<std::pair<float, int32_t>> cand;
+    for (int64_t i = 0; i < n; ++i) {
+        const float wi = w[(size_t)i];
+        if (!(std::isfinite(wi) && wi > 0.0f && wi >= bar)) continue;
+        float a = sc[(size_t)i].x, b = sc[(size_t)i].y, c = sc[(size_t)i].z;
+        // the middle log-scale = the smaller in-plane size (the thin one is the smallest)
+        const float mid = std::max(std::min(a, b), std::min(std::max(a, b), c));
+        if (!(mid > min_log)) continue;
+        cand.push_back({wi, (int32_t)i});
+    }
+    *cand_out = (int64_t)cand.size();
+    int64_t room = std::min<int64_t>(fs.cap - n, engine().max_num_splats - N);
+    if (cfg.max_split_fraction < 1.0f)
+        room = std::min<int64_t>(room, std::max<int64_t>(1, (int64_t)(cfg.max_split_fraction * (float)n)));
+    const int64_t K = std::max<int64_t>(0, std::min<int64_t>(room, (int64_t)cand.size()));
+    if (K == 0) return out;
+    std::partial_sort(cand.begin(), cand.begin() + K, cand.end(),
+                      [](const auto& x, const auto& y) { return x.first > y.first || (x.first == y.first && x.second < y.second); });
+    out.reserve((size_t)K);
+    for (int64_t j = 0; j < K; ++j) out.push_back(cand[(size_t)j].second);
+    return out;
 }
 
 
@@ -576,6 +632,22 @@ int engine_densify_step(int step, int max_steps, const DensifyConfig& cfg) {
         _refine_stats(cur_num_splats, cfg, split_opacity_k, dead_by_opacity, dv_max_weight,
                       min_weight, stats);
 
+    // Local patch (gsplat_tartu #98 DR1): the draw weights before the free
+    // relocation changes them, for the held split below.
+    const bool frozen_split_now = frozen_split_settings().on && do_densify &&
+        step < frozen_split_settings().until && frozen_rows() > 0;
+    std::vector<float> fs_w;
+    if (frozen_split_now) {
+        const DeviceVector<float2>& wv = engine().optim.densify_sample_score.data_ptr()
+            ? engine().optim.densify_sample_score : dv_accum_buf;
+        std::vector<float2> h((size_t)cur_num_splats);
+        if (wv.data_ptr() != nullptr)
+            backend::memcpy_sync(h.data(), wv.data_ptr(), h.size() * sizeof(float2),
+                                 backend::MemcpyKind::DeviceToHost);
+        fs_w.resize(h.size());
+        for (size_t i = 0; i < h.size(); ++i) fs_w[i] = wv.data_ptr() ? h[i].x : 0.0f;
+    }
+
     if (do_densify) {
         num_relocated = relocate_splats_with_long_axis_split_tensor(
             cur_num_splats, cfg.min_opacity, split_opacity_k, cfg.min_split_opacity,
@@ -602,8 +674,9 @@ int engine_densify_step(int step, int max_steps, const DensifyConfig& cfg) {
             mw.dead_below = std::clamp(min_weight * f, min_weight_floor, cfg.min_weight);
         }
 
-        // Add more splats
-        int64_t n_target = densify_target(cfg, cur_num_splats, densify_cap_at(cfg, step, max_num_splats));
+        // Add more splats (local patch, gsplat_tartu #98 DR1: below the held rows' reserve)
+        int64_t n_target = densify_target(cfg, cur_num_splats,
+                                          densify_cap_at(cfg, step, frozen_split_free_cap(max_num_splats)));
         num_added = (int)std::max((int64_t)0, n_target - cur_num_splats);
         if (split_budget > 0)
             num_added = (int)std::max<int64_t>(0, std::min<int64_t>(num_added, split_budget - num_relocated));
@@ -652,6 +725,65 @@ int engine_densify_step(int step, int max_steps, const DensifyConfig& cfg) {
                 num_added = n_oversize + add_split(cur_num_splats + n_oversize,
                                                    num_added - n_oversize, dv_score,
                                                    DeviceVector<float>(), 2 * step + 1);
+        }
+
+        // Local patch (gsplat_tartu #98 DR1): held rows split in their plane.
+        if (frozen_split_now) {
+            const int64_t n_held = frozen_rows();
+            const int64_t N_now = cur_num_splats + num_added;
+            float bar = INFINITY;
+            int64_t cands = 0;
+            const std::vector<int32_t> parents = _frozen_split_select(
+                fs_w, n_held, cur_num_splats, num_relocated + num_added, N_now, cfg, &bar, &cands);
+            FrozenSplitArrays fa;
+            fa.means = dv_means.data_ptr(); fa.quats = dv_quats.data_ptr();
+            fa.scales = dv_scales.data_ptr(); fa.opacs = dv_opacs.data_ptr();
+            fa.features_dc = dv_features_dc.data_ptr(); fa.features_sh = dv_features_sh.data_ptr();
+            fa.g1_means = dv_g1_means.data_ptr(); fa.g2_means = dv_g2_means.data_ptr();
+            fa.g1_quats = dv_g1_quats.data_ptr(); fa.g2_quats = dv_g2_quats.data_ptr();
+            fa.g1_scales = dv_g1_scales.data_ptr(); fa.g2_scales = dv_g2_scales.data_ptr();
+            fa.g1_opacs = dv_g1_opacs.data_ptr(); fa.g2_opacs = dv_g2_opacs.data_ptr();
+            fa.g1_features_dc = dv_g1_features_dc.data_ptr(); fa.g2_features_dc = dv_g2_features_dc.data_ptr();
+            fa.g1_features_sh = dv_g1_features_sh.data_ptr(); fa.g2_features_sh = dv_g2_features_sh.data_ptr();
+            fa.sh_optim_bits = sh_optim_bits; fa.num_sh = num_sh;
+            fa.sh_quant_bounds = dv_sh_quant_bounds.data_ptr(); fa.sh_bounds_per_splat = sh_bounds_per_splat;
+            fa.sh_value_packed = dv_sh_value_packed.data_ptr(); fa.sh_value_bounds = dv_sh_value_bounds.data_ptr();
+            fa.sh_value_bits = sh_value_bits; fa.sh_value_bounds_per_splat = sh_value_bounds_per_splat;
+            fa.num_sh_buffer = num_sh_buffer; fa.non_sh = non_sh;
+            fa.accum = dv_accum_buf.data_ptr(); fa.bias_steps = dv_bias_steps.data_ptr();
+            fa.visit = dv_visit.data_ptr(); fa.max_weight = dv_max_weight.data_ptr();
+            fa.projective_state = engine().projective_state.data_ptr();
+            fa.projective_information = engine().projective_information.data_ptr();
+            // SS_FROZEN_SPLIT_DUMP=<file>: one line per split (step, parent row, child row, the parent's
+            // position, rotation wxyz and log-scales before the split), for the smoke check.
+            static const char* dump_path = spirula::env("FROZEN_SPLIT_DUMP");
+            if (dump_path && *dump_path && !parents.empty()) {
+                std::vector<float3> hm((size_t)n_held), hs((size_t)n_held);
+                std::vector<float4> hq((size_t)n_held);
+                backend::memcpy_sync(hm.data(), dv_means.data_ptr(), hm.size() * sizeof(float3),
+                                     backend::MemcpyKind::DeviceToHost);
+                backend::memcpy_sync(hq.data(), dv_quats.data_ptr(), hq.size() * sizeof(float4),
+                                     backend::MemcpyKind::DeviceToHost);
+                backend::memcpy_sync(hs.data(), dv_scales.data_ptr(), hs.size() * sizeof(float3),
+                                     backend::MemcpyKind::DeviceToHost);
+                if (FILE* f = std::fopen(dump_path, "a")) {
+                    for (size_t j = 0; j < parents.size(); ++j) {
+                        const size_t i = (size_t)parents[j];
+                        std::fprintf(f, "%d %d %lld %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g\n", step,
+                                     parents[j], (long long)(n_held + (int64_t)j), hm[i].x, hm[i].y, hm[i].z,
+                                     hq[i].x, hq[i].y, hq[i].z, hq[i].w, hs[i].x, hs[i].y, hs[i].z);
+                    }
+                    std::fclose(f);
+                }
+            }
+            const int64_t K = engine_frozen_split(fa, N_now, parents);
+            num_added += (int)K;
+            std::fprintf(stderr,
+                         "[frozen_split] step=%d held=%lld splits=%lld held_after=%lld candidates=%lld "
+                         "bar=%.6g free_draws=%lld free=%lld n=%lld\n",
+                         step, (long long)n_held, (long long)K, (long long)frozen_rows(),
+                         (long long)cands, bar, (long long)(num_relocated + num_added - K),
+                         (long long)(N_now - n_held), (long long)(cur_num_splats + num_added));
         }
     }
 
