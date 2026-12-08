@@ -72,8 +72,12 @@ struct RoadSlabParams {
     int nx = 0, ny = 0;
     double x0 = 0, y0 = 0, cell = 1, center[3] = {0, 0, 0}, scale = 1;
     float half = 0, opacity = 0, thickness = 0;
+    float empty_top = 0;  // #125 E2: top of the empty band (m above the road); used by engine_set_road_empty
 };
-void engine_set_road_slab(const RoadSlabParams& p, const float* cells);
+void engine_set_road_slab(const RoadSlabParams& p, const float* cells);  // also turns the empty band off
+// #125 E2: free splats in (half, empty_top] above a cell's road height get opacity 1e-4 in
+// engine_apply_road_slab; empty_top <= half or no cells turns it off. Call after engine_set_road_slab.
+void engine_set_road_empty(const RoadSlabParams& p, const float* cells);
 void engine_apply_road_slab();
 
 // Local patch (gsplat_tartu #87, core/FrozenRows.h): hold the geometry and

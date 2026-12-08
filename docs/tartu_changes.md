@@ -20,6 +20,7 @@ of our own project.
 | In-plane freedom | `--init-ply-frozen-inplane`: held rows may slide, turn about their normal and resize within their plane |
 | Held layer may split | `--init-ply-frozen-split` and friends: held rows split where the densify score asks for detail |
 | Split ranking and start box | `--frozen-split-top-fraction` ranks held rows among themselves; splits start from the row's start size box |
+| Empty band above the road | `--road-empty-top` and `--road-empty-grid`: free splats centred in a band above the road slab are made transparent every step and relocated as dead |
 
 Side branches (not part of `tartu`, kept for the record):
 
@@ -43,6 +44,8 @@ Side branches (not part of `tartu`, kept for the record):
 | `--frozen-split-until <step>` | 15000 | held rows split only before this step |
 | `--frozen-split-cap <rows>` | 1500000 | most held rows; at least the PLY's rows and below `--cap-max`; `--cap-max` minus this is the free splats' budget |
 | `--frozen-split-top-fraction <F>` | 0 | 0: a held row splits only when its score beats the free splats' bar; F > 0: the top F of the held rows by score split at each refine step |
+| `--road-empty-top <m>` | 0 (off) | empty band: after every step a free splat (not a held row) whose centre lies in a road cell of the band grid, higher than `--road-slab-half` and at most this height above the cell's road height, gets opacity 1e-4 (below `--min-opacity`, so the next refine step relocates it as dead; after the last refine step it stays at 1e-4); its opacity momentum is zeroed. Needs `--road-slab`, a value above `--road-slab-half` and `--min-opacity` above 1e-4 |
+| `--road-empty-grid <file>` | none | the band grid: a slab file (format below) whose road cells (height not NaN) carry the band and give its road height; default: the `--road-slab` file. Lets the band leave out cells, e.g. places with poles or parked cars |
 
 Lengths in metres are in the dataset frame and are multiplied by Spirula's
 `relative_scale`.

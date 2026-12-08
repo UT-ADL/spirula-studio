@@ -1204,7 +1204,11 @@ void TrainerSession::setup_region() {
 // road_slab step of the gsplat_tartu pipeline) into the engine; returns the log line, empty when off.
 static std::string setup_road_slab(const TrainConfig& cfg, const ParsedDataset& ds) {
     RoadSlabParams p;
-    if (cfg.road_slab.empty()) { engine_set_road_slab(p, nullptr); return ""; }
+    if (cfg.road_slab.empty()) {
+        if (cfg.road_empty_top != 0 || !cfg.road_empty_grid.empty())
+            throw std::runtime_error("--road-empty-top / --road-empty-grid need --road-slab");
+        engine_set_road_slab(p, nullptr); return "";
+    }
 #ifdef SS_BACKEND_VULKAN
     throw std::runtime_error("--road-slab is patched for the CUDA backend only");
 #endif
@@ -1212,26 +1216,43 @@ static std::string setup_road_slab(const TrainConfig& cfg, const ParsedDataset& 
     if (!(cfg.road_slab_half > 0 && cfg.road_slab_thickness > 0 && cfg.road_slab_opacity > 0 &&
           cfg.road_slab_opacity < 1))
         throw std::runtime_error("--road-slab needs half > 0, thickness > 0, 0 < opacity < 1");
-    FILE* f = std::fopen(cfg.road_slab.c_str(), "rb");
-    char magic[8] = {};
-    int32_t n[2] = {0, 0};
-    double g[6] = {};
-    bool ok = f && std::fread(magic, 1, 8, f) == 8 && std::memcmp(magic, "RSLAB01", 8) == 0 &&
-              std::fread(n, 4, 2, f) == 2 && std::fread(g, 8, 6, f) == 6 && n[0] > 0 && n[1] > 0;
-    std::vector<float> cells(ok ? (size_t)n[0] * n[1] * 4 : 0);
-    ok = ok && std::fread(cells.data(), 4, cells.size(), f) == cells.size();
-    if (f) std::fclose(f);
-    if (!ok) throw std::runtime_error(cfg.road_slab + ": not a road slab file");
-    p.nx = n[0]; p.ny = n[1]; p.x0 = g[0]; p.y0 = g[1]; p.cell = g[2];
+    // Reads a slab file (format in docs/tartu_changes.md) into p's grid fields and cells.
+    auto read_slab = [&](const std::string& path, RoadSlabParams& q, std::vector<float>& cells) {
+        FILE* f = std::fopen(path.c_str(), "rb");
+        char magic[8] = {};
+        int32_t n[2] = {0, 0};
+        double g[6] = {};
+        bool ok = f && std::fread(magic, 1, 8, f) == 8 && std::memcmp(magic, "RSLAB01", 8) == 0 &&
+                  std::fread(n, 4, 2, f) == 2 && std::fread(g, 8, 6, f) == 6 && n[0] > 0 && n[1] > 0;
+        cells.assign(ok ? (size_t)n[0] * n[1] * 4 : 0, 0.0f);
+        ok = ok && std::fread(cells.data(), 4, cells.size(), f) == cells.size();
+        if (f) std::fclose(f);
+        if (!ok) throw std::runtime_error(path + ": not a road slab file");
+        q.nx = n[0]; q.ny = n[1]; q.x0 = g[0]; q.y0 = g[1]; q.cell = g[2];
+    };
+    std::vector<float> cells;
+    read_slab(cfg.road_slab, p, cells);
     for (int k = 0; k < 3; k++) p.center[k] = ds.center[k];
     p.scale = cfg.relative_scale.value_or(1.0f);
     p.half = cfg.road_slab_half; p.opacity = cfg.road_slab_opacity;
     p.thickness = cfg.road_slab_thickness;
     engine_set_road_slab(p, cells.data());
-    return "road_slab: " + cfg.road_slab + ", " + std::to_string(p.nx) + " x " +
+    std::string msg = "road_slab: " + cfg.road_slab + ", " + std::to_string(p.nx) + " x " +
            std::to_string(p.ny) + " cells of " + std::to_string(p.cell) + " m; half " +
            std::to_string(p.half) + " m, opacity >= " + std::to_string(p.opacity) +
            ", thickness <= " + std::to_string(p.thickness) + " m";
+    // Local patch (gsplat_tartu #125 E2): the empty band above the slab, off unless --road-empty-top > 0.
+    if (cfg.road_empty_top == 0 && cfg.road_empty_grid.empty()) return msg;
+    if (!(cfg.road_empty_top > cfg.road_slab_half))
+        throw std::runtime_error("--road-empty-top must be above --road-slab-half");
+    if (!(cfg.min_opacity > 1e-4f))
+        throw std::runtime_error("--road-empty-top needs --min-opacity above 1e-4");
+    if (!cfg.road_empty_grid.empty()) read_slab(cfg.road_empty_grid, p, cells);
+    p.empty_top = cfg.road_empty_top;
+    engine_set_road_empty(p, cells.data());
+    return msg + "; empty band: free splats " + std::to_string(p.half) + " to " +
+           std::to_string(p.empty_top) + " m above the road of " +
+           (cfg.road_empty_grid.empty() ? cfg.road_slab : cfg.road_empty_grid) + " get opacity 1e-4";
 }
 
 void TrainerSession::check_config() {

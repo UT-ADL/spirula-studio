@@ -2687,6 +2687,10 @@ SS_MSG_EN(road_slab_thickness, "Road slab splat thickness (m)");
 SS_MSG_EN(road_slab_thickness_help, "Largest thinnest scale of a splat in the road slab.");
 SS_MSG_EN(road_slab_opacity, "Road slab opacity floor");
 SS_MSG_EN(road_slab_opacity_help, "Smallest opacity of a splat in the road slab.");
+SS_MSG_EN(road_empty_top, "Road empty band top (m)");
+SS_MSG_EN(road_empty_top_help, "Free splats centred above the road slab and up to this height over the road are made transparent every step. 0 = off.");
+SS_MSG_EN(road_empty_grid, "Road empty band grid");
+SS_MSG_EN(road_empty_grid_help, "Slab file whose road cells carry the empty band (default: the --road-slab file).");
 
 // Local patch (gsplat_tartu #87), English only.
 SS_MSG_EN(init_ply_frozen, "Hold the PLY's splats fixed");

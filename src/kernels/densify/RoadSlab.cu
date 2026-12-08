@@ -15,6 +15,13 @@
 // learning rate. (Relocation zeroes both moments and the count; the count is
 // shared with means and colour, and zeroing both with the count kept makes
 // steps of 3-6.5 x the learning rate.)
+//
+// Local patch (gsplat_tartu #125 E2): the empty band, --road-empty-top <m>.
+// A free splat (not a held row) whose centre lies in a cell of the band grid
+// (the slab file, or --road-empty-grid) higher than road_slab_half and at most
+// road_empty_top above that cell's road height gets opacity kEmptyOpacity at
+// every step, below --min-opacity, so the next refine step relocates it as
+// dead; its opacity momentum is zeroed. Nothing else of it is touched.
 #include <cuda_runtime.h>
 #include "core/Tensor.h"
 #include "core/Common.cuh"
@@ -41,9 +48,12 @@ __device__ void zero_quant_g1(uint8_t* packed, const float4* bounds, int64_t i) 
 
 float4* g_cells = nullptr;
 RoadSlabParams g_p;
+float4* g_empty_cells = nullptr;  // #125 E2: band grid; null = band off
+RoadSlabParams g_ep;
 
 constexpr float kResetCos = 0.99984770f;   // cos 1 deg: a larger turn resets the quat momentum
 constexpr float kResetStep = 0.1f;         // logit or log-scale raised / cut by more: reset
+constexpr float kEmptyOpacity = 1e-4f;     // #125 E2: opacity of a splat in the empty band
 
 template <typename T>
 __device__ void zero_g1(T* g1, int64_t i) {  // fp32 rows; empty (null) with 16-bit state
@@ -107,9 +117,41 @@ __global__ void road_slab_kernel(int64_t n, const float4* __restrict__ cells, in
     }
 }
 
+__global__ void road_empty_kernel(int64_t n, const float4* __restrict__ cells, int nx, int ny,
+                                  float x0, float y0, float inv_cell, float3 c, float inv_scale,
+                                  float lo, float hi, float dead_logit,
+                                  const float3* __restrict__ means, float* opac,
+                                  NonShQuantState qs, float* g1o, int64_t n_frozen) {
+    const int64_t i = blockIdx.x * (int64_t)blockDim.x + threadIdx.x;
+    if (i >= n || i < n_frozen) return;  // held rows are never touched
+    const float3 m = means[i];
+    const float x = m.x * inv_scale + c.x, y = m.y * inv_scale + c.y, z = m.z * inv_scale + c.z;
+    const int q = (int)floorf((x - x0) * inv_cell), r = (int)floorf((y - y0) * inv_cell);
+    if (q < 0 || q >= nx || r < 0 || r >= ny) return;
+    const float h = z - cells[(int64_t)r * nx + q].x;
+    if (!(h > lo && h <= hi)) return;  // NaN height: not in the band
+    if (opac[i] > dead_logit) {
+        opac[i] = dead_logit;
+        zero_quant_g1<1>(qs.opacities_packed, qs.opacities_bounds, i);
+        zero_g1(g1o, i);
+    }
+}
+
 }  // namespace
 
+void engine_set_road_empty(const RoadSlabParams& p, const float* cells) {
+    if (g_empty_cells) backend::device_free(g_empty_cells);
+    g_empty_cells = nullptr;
+    g_ep = RoadSlabParams{};
+    if (p.nx <= 0 || p.ny <= 0 || cells == nullptr || !(p.empty_top > p.half)) return;
+    const size_t bytes = (size_t)p.nx * p.ny * sizeof(float4);
+    g_empty_cells = (float4*)backend::device_malloc_checked(bytes, "road empty band");
+    CHECK_DEVICE_ERROR(cudaMemcpy(g_empty_cells, cells, bytes, cudaMemcpyHostToDevice));
+    g_ep = p;
+}
+
 void engine_set_road_slab(const RoadSlabParams& p, const float* cells) {
+    engine_set_road_empty({}, nullptr);  // #125 E2: the band is set after the slab
     if (g_cells) backend::device_free(g_cells);
     g_cells = nullptr;
     g_p = RoadSlabParams{};
@@ -142,5 +184,12 @@ void engine_apply_road_slab() {
         logf(g_p.thickness * (float)g_p.scale), w.means.data_ptr(), w.quats.data_ptr(),
         w.scales.data_ptr(), w.opacities.data_ptr(), qs, o.g1_quats.data_ptr(),
         o.g1_scales.data_ptr(), o.g1_opacities.data_ptr(), frozen_rows());
+    CHECK_DEVICE_ERROR(cudaGetLastError());
+    if (g_empty_cells == nullptr) return;  // #125 E2, off by default
+    const float3 ce = make_float3((float)g_ep.center[0], (float)g_ep.center[1], (float)g_ep.center[2]);
+    road_empty_kernel<<<_LAUNCH_ARGS_1D(n, 256)>>>(
+        n, g_empty_cells, g_ep.nx, g_ep.ny, (float)g_ep.x0, (float)g_ep.y0, (float)(1.0 / g_ep.cell), ce,
+        (float)(1.0 / g_ep.scale), g_ep.half, g_ep.empty_top, logf(kEmptyOpacity / (1.0f - kEmptyOpacity)),
+        w.means.data_ptr(), w.opacities.data_ptr(), qs, o.g1_opacities.data_ptr(), frozen_rows());
     CHECK_DEVICE_ERROR(cudaGetLastError());
 }
