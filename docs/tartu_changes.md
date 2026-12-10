@@ -46,6 +46,7 @@ Side branches (not part of `tartu`, kept for the record):
 | `--frozen-split-top-fraction <F>` | 0 | 0: a held row splits only when its score beats the free splats' bar; F > 0: the top F of the held rows by score split at each refine step |
 | `--road-empty-top <m>` | 0 (off) | empty band: after every step a free splat (not a held row) whose centre lies in a road cell of the band grid, higher than `--road-slab-half` and at most this height above the cell's road height, gets opacity 1e-4 (below `--min-opacity`, so the next refine step relocates it as dead; after the last refine step it stays at 1e-4); its opacity momentum is zeroed. Needs `--road-slab`, a value above `--road-slab-half` and `--min-opacity` above 1e-4 |
 | `--road-empty-grid <file>` | none | the band grid: a slab file (format below) whose road cells (height not NaN) carry the band and give its road height; default: the `--road-slab` file. Lets the band leave out cells, e.g. places with poles or parked cars |
+| `--road-empty-below <m>` | 0 | gsplat_tartu #150: when above 0 the empty band reaches from this depth below the cell's road height (exclusive) to `--road-empty-top`, so it takes in the slab too: free splats there are made transparent as above; the slab clamp still runs first and held rows are never touched. 0: the band starts at `--road-slab-half` as before. Needs `--road-empty-top` |
 
 Lengths in metres are in the dataset frame and are multiplied by Spirula's
 `relative_scale`.

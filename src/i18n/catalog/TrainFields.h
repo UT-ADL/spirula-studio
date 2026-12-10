@@ -2691,6 +2691,8 @@ SS_MSG_EN(road_empty_top, "Road empty band top (m)");
 SS_MSG_EN(road_empty_top_help, "Free splats centred above the road slab and up to this height over the road are made transparent every step. 0 = off.");
 SS_MSG_EN(road_empty_grid, "Road empty band grid");
 SS_MSG_EN(road_empty_grid_help, "Slab file whose road cells carry the empty band (default: the --road-slab file).");
+SS_MSG_EN(road_empty_below, "Road empty band depth (m)");
+SS_MSG_EN(road_empty_below_help, "When above 0, the empty band reaches this far below the road and takes in the slab. 0 = band starts at the slab top.");
 
 // Local patch (gsplat_tartu #87), English only.
 SS_MSG_EN(init_ply_frozen, "Hold the PLY's splats fixed");

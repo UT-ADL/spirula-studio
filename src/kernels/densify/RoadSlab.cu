@@ -22,6 +22,9 @@
 // road_empty_top above that cell's road height gets opacity kEmptyOpacity at
 // every step, below --min-opacity, so the next refine step relocates it as
 // dead; its opacity momentum is zeroed. Nothing else of it is touched.
+// Local patch (gsplat_tartu #150): --road-empty-below <m> > 0 moves the
+// band's bottom to that depth below the road height, so the band takes in
+// the slab: (-below, top]. 0 keeps (road_slab_half, top].
 #include <cuda_runtime.h>
 #include "core/Tensor.h"
 #include "core/Common.cuh"
@@ -189,7 +192,8 @@ void engine_apply_road_slab() {
     const float3 ce = make_float3((float)g_ep.center[0], (float)g_ep.center[1], (float)g_ep.center[2]);
     road_empty_kernel<<<_LAUNCH_ARGS_1D(n, 256)>>>(
         n, g_empty_cells, g_ep.nx, g_ep.ny, (float)g_ep.x0, (float)g_ep.y0, (float)(1.0 / g_ep.cell), ce,
-        (float)(1.0 / g_ep.scale), g_ep.half, g_ep.empty_top, logf(kEmptyOpacity / (1.0f - kEmptyOpacity)),
+        (float)(1.0 / g_ep.scale), g_ep.empty_below > 0 ? -g_ep.empty_below : g_ep.half, g_ep.empty_top,
+        logf(kEmptyOpacity / (1.0f - kEmptyOpacity)),
         w.means.data_ptr(), w.opacities.data_ptr(), qs, o.g1_opacities.data_ptr(), frozen_rows());
     CHECK_DEVICE_ERROR(cudaGetLastError());
 }

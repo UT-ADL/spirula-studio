@@ -1205,8 +1205,8 @@ void TrainerSession::setup_region() {
 static std::string setup_road_slab(const TrainConfig& cfg, const ParsedDataset& ds) {
     RoadSlabParams p;
     if (cfg.road_slab.empty()) {
-        if (cfg.road_empty_top != 0 || !cfg.road_empty_grid.empty())
-            throw std::runtime_error("--road-empty-top / --road-empty-grid need --road-slab");
+        if (cfg.road_empty_top != 0 || !cfg.road_empty_grid.empty() || cfg.road_empty_below != 0)
+            throw std::runtime_error("--road-empty-top / --road-empty-grid / --road-empty-below need --road-slab");
         engine_set_road_slab(p, nullptr); return "";
     }
 #ifdef SS_BACKEND_VULKAN
@@ -1242,15 +1242,20 @@ static std::string setup_road_slab(const TrainConfig& cfg, const ParsedDataset& 
            std::to_string(p.half) + " m, opacity >= " + std::to_string(p.opacity) +
            ", thickness <= " + std::to_string(p.thickness) + " m";
     // Local patch (gsplat_tartu #125 E2): the empty band above the slab, off unless --road-empty-top > 0.
-    if (cfg.road_empty_top == 0 && cfg.road_empty_grid.empty()) return msg;
+    if (cfg.road_empty_top == 0 && cfg.road_empty_grid.empty() && cfg.road_empty_below == 0) return msg;
+    // #150: --road-empty-below > 0 moves the band's bottom from the slab top to this depth below the road.
+    if (!(cfg.road_empty_below >= 0))
+        throw std::runtime_error("--road-empty-below must be 0 or above");
     if (!(cfg.road_empty_top > cfg.road_slab_half))
         throw std::runtime_error("--road-empty-top must be above --road-slab-half");
     if (!(cfg.min_opacity > 1e-4f))
         throw std::runtime_error("--road-empty-top needs --min-opacity above 1e-4");
     if (!cfg.road_empty_grid.empty()) read_slab(cfg.road_empty_grid, p, cells);
     p.empty_top = cfg.road_empty_top;
+    p.empty_below = cfg.road_empty_below;
     engine_set_road_empty(p, cells.data());
-    return msg + "; empty band: free splats " + std::to_string(p.half) + " to " +
+    return msg + "; empty band: free splats " +
+           (p.empty_below > 0 ? "-" + std::to_string(p.empty_below) : std::to_string(p.half)) + " to " +
            std::to_string(p.empty_top) + " m above the road of " +
            (cfg.road_empty_grid.empty() ? cfg.road_slab : cfg.road_empty_grid) + " get opacity 1e-4";
 }
