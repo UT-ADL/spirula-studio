@@ -2717,6 +2717,11 @@ SS_MSG_EN(frozen_split_cap_help, "Held splats never grow past this count; cap_ma
 SS_MSG_EN(frozen_split_top_fraction, "Held split share per refine step");
 SS_MSG_EN(frozen_split_top_fraction_help, "0: held splats split at the free splats' split bar. F > 0: at each refine step the top F of held splats by score split.");
 
+// Local patch (gsplat_tartu #98), English only.
+SS_MSG_EN(init_ply_frozen_sh0, "Held PLY splats: base colour only");
+SS_MSG_EN(init_ply_frozen_sh0_help,
+    "With init_ply_frozen, the held splats' view-dependent colour (SH bands 1-3) is zero and stays zero; their base colour (DC) trains.");
+
 SS_MSG(partition,
     EN("Partition file"), JA("分割ファイル"), ZH_HANS("分区文件"), ZH_HANT("分區檔案"),
     KO("분할 파일"), DE("Partitionsdatei"), FR("Fichier de partition"),

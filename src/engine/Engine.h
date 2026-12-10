@@ -139,6 +139,9 @@ int64_t frozen_split_free_cap(int64_t max_rows);
 // Splits held rows (host list `parents`, each < n) of a store of N rows; returns
 // the rows added (= parents). Updates the start copy and frozen_rows().
 int64_t engine_frozen_split(const FrozenSplitArrays& a, int64_t N, const std::vector<int32_t>& parents);
+// Local patch (gsplat_tartu #98, kernels/densify/FrozenSh0.cu): with
+// frozen_sh0() set, writes the held rows' SH bands 1-3 back to zero.
+void engine_restore_frozen_sh0();
 
 // The region the run may grow in (data/RegionProgram.h): program [n, 6, 4],
 // field nodes [m, 8] and seeds [k, 4], a camera field (labels = index) for
