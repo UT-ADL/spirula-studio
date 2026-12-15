@@ -2722,6 +2722,11 @@ SS_MSG_EN(init_ply_frozen_sh0, "Held PLY splats: base colour only");
 SS_MSG_EN(init_ply_frozen_sh0_help,
     "With init_ply_frozen, the held splats' view-dependent colour (SH bands 1-3) is zero and stays zero; their base colour (DC) trains.");
 
+// Local patch (gsplat_tartu #166), English only.
+SS_MSG_EN(frozen_split_floor, "Split floor per held splat (file)");
+SS_MSG_EN(frozen_split_floor_help,
+    "With init_ply_frozen_split: raw float32 file, one value per --init-ply row (metres). A held splat splits only while its smaller in-plane size is above twice the larger of frozen_split_min_width and its own value; split children keep their parent's value. 0 = the global rule; a value above half the start width = never splits. Empty = off.");
+
 SS_MSG(partition,
     EN("Partition file"), JA("分割ファイル"), ZH_HANS("分区文件"), ZH_HANT("分區檔案"),
     KO("분할 파일"), DE("Partitionsdatei"), FR("Fichier de partition"),

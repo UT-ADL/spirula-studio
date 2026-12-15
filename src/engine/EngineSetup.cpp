@@ -5,6 +5,7 @@
 #include "engine/EngineInternal.h"
 #include "engine/EngineState.h"
 #include "core/FrozenRows.h"
+#include "core/FrozenSplitFloor.h"  // local patch (gsplat_tartu #166)
 
 #include <algorithm>  // local patch (gsplat_tartu #98 DR1)
 #include <cmath>
@@ -79,6 +80,8 @@ static float g_frozen_slide = 0.0f;
 static int64_t g_frozen_stride = 0;
 static FrozenSplitSettings g_split;
 static int32_t* g_split_idx = nullptr;
+// Local patch (gsplat_tartu #166): per held row log(2 x max(min_width, floor)); empty = off.
+static std::vector<float> g_split_floor_log;
 
 static size_t _frozen_bytes(int64_t n) {
     return (size_t)n * (sizeof(float3) + sizeof(float4) + sizeof(float3) + sizeof(float));
@@ -112,6 +115,7 @@ void engine_freeze_rows(int64_t n) {
     g_frozen_slide = 0.0f;
     g_frozen_stride = 0;       // local patch (gsplat_tartu #98 DR1)
     g_split = FrozenSplitSettings{};
+    g_split_floor_log.clear();  // local patch (gsplat_tartu #166)
     if (g_split_idx) {
         backend::device_free(g_split_idx);
         g_split_idx = nullptr;
@@ -153,6 +157,7 @@ void engine_restore_frozen_rows() {
 void engine_set_frozen_split(bool on, float min_width, int until, int64_t cap, float top_fraction) {
     if (!on) {
         g_split = FrozenSplitSettings{};
+        g_split_floor_log.clear();  // local patch (gsplat_tartu #166)
         return;
     }
     const int64_t n = frozen_rows();
@@ -213,8 +218,26 @@ int64_t engine_frozen_split(const FrozenSplitArrays& a, int64_t N, const std::ve
         throw std::runtime_error("engine_frozen_split: " + std::to_string(K) + " splits do not fit");
     frozen_split_launch(a, n, N, parents.data(), K, (float*)g_frozen_copy, g_frozen_stride,
                         g_split_idx, g_split.len_factor, g_split.off_factor);
+    frozen_split_floor::inherit(g_split_floor_log, n, parents);  // local patch (gsplat_tartu #166)
     frozen_rows() = n + K;
     return K;
+}
+
+// Local patch (gsplat_tartu #166): --frozen-split-floor.
+void engine_set_frozen_split_floor(const std::vector<float>& floors) {
+    if (!g_split.on) throw std::runtime_error("engine_set_frozen_split_floor: held split is off");
+    if ((int64_t)floors.size() != frozen_rows())
+        throw std::runtime_error("engine_set_frozen_split_floor: " + std::to_string(floors.size()) +
+                                 " floors for " + std::to_string(frozen_rows()) + " held rows");
+    g_split_floor_log = frozen_split_floor::log_limits(floors, g_split.min_width);
+    g_split_floor_log.reserve((size_t)g_split.cap);
+}
+
+const std::vector<float>& frozen_split_floor_log() { return g_split_floor_log; }
+
+int64_t& frozen_split_floor_last_floored() {
+    static int64_t v = 0;
+    return v;
 }
 
 void engine_set_region(TorchTensorView program, TorchTensorView field_bvh,

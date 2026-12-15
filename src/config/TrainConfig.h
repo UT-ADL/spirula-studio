@@ -155,6 +155,7 @@ inline bool train_choice_valid(const std::string& value, const char* choices) {
     X(int, frozen_split_cap, 1500000, "dataset", "advanced", "")             \
     X(float, frozen_split_top_fraction, 0.0f, "dataset", "advanced", "")     \
     X(bool, init_ply_frozen_sh0, false, "dataset", "advanced", "")           \
+    X(std::string, frozen_split_floor, "", "dataset", "advanced", "<file>")  \
     X(std::string, partition, "", "dataset", "advanced", "<file>.json")      \
     X(int, partition_part, -1, "dataset", "advanced", "")                    \
     X(std::string, roi_region, "", "dataset", "advanced", "<data>/<file>.json") \

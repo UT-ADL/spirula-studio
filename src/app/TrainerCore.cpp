@@ -44,6 +44,7 @@
 
 #include "external/stb_image_write.h"
 #include "core/FrozenRows.h"  // local patch (gsplat_tartu #98)
+#include "core/FrozenSplitFloor.h"  // local patch (gsplat_tartu #166)
 
 #include <algorithm>
 #include <climits>
@@ -1298,6 +1299,12 @@ void TrainerSession::check_config() {
         if (!(cfg.frozen_split_top_fraction >= 0.0f && cfg.frozen_split_top_fraction <= 1.0f))
             throw std::runtime_error("--frozen-split-top-fraction must lie in [0, 1]");
     }
+    if (!cfg.frozen_split_floor.empty()) {  // local patch (gsplat_tartu #166)
+        if (!cfg.init_ply_frozen_split)
+            throw std::runtime_error("--frozen-split-floor needs --init-ply-frozen-split true");
+        if (!cfg.resume.empty())
+            throw std::runtime_error("--frozen-split-floor does not resume (the children's floors are not in the checkpoint)");
+    }
     if (cfg.init_ply_frozen_sh0 && !cfg.init_ply_frozen)  // local patch (gsplat_tartu #98)
         throw std::runtime_error("--init-ply-frozen-sh0 needs --init-ply-frozen true");
     if (cfg.init_ply_frozen_sh0 && cfg.sb_lobes > 0)
@@ -1905,6 +1912,20 @@ void TrainerSession::setup_engine_steps() {
                             ? "none; top " + std::to_string(cfg.frozen_split_top_fraction) +
                                   " of the held rows by score split each refine step"
                             : std::string("free splats' split bar of the step")));
+    }
+    if (!cfg.frozen_split_floor.empty() && seed.num_frozen > 0) {  // local patch (gsplat_tartu #166)
+        // Floors are metres of the dataset frame, as --frozen-split-min-width.
+        const float rs = cfg.relative_scale.value_or(1.0f);
+        std::vector<float> fl = frozen_split_floor::read_file(cfg.frozen_split_floor, seed.num_frozen);
+        int64_t own = 0;
+        for (float& v : fl) {
+            if (v > cfg.frozen_split_min_width) ++own;
+            v *= rs;
+        }
+        engine_set_frozen_split_floor(fl);
+        log("frozen_split_floor: " + cfg.frozen_split_floor + ": " + std::to_string(own) + " of " +
+            std::to_string(seed.num_frozen) + " held rows have a floor above --frozen-split-min-width " +
+            std::to_string(cfg.frozen_split_min_width) + " m; split children keep their parent's floor");
     }
 
     // Binning granularity for the splat-tile intersection (0 = automatic).

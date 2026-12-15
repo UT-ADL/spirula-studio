@@ -139,6 +139,12 @@ int64_t frozen_split_free_cap(int64_t max_rows);
 // Splits held rows (host list `parents`, each < n) of a store of N rows; returns
 // the rows added (= parents). Updates the start copy and frozen_rows().
 int64_t engine_frozen_split(const FrozenSplitArrays& a, int64_t N, const std::vector<int32_t>& parents);
+// Local patch (gsplat_tartu #166, --frozen-split-floor): one floor per held row (training
+// units, >= 0), set once after engine_set_frozen_split; a split child takes its parent's.
+// frozen_split_floor_log() = log(2 x max(min_width, floor)) per held row, empty when unset.
+void engine_set_frozen_split_floor(const std::vector<float>& floors);
+const std::vector<float>& frozen_split_floor_log();
+int64_t& frozen_split_floor_last_floored();  // rows held back by their own floor at the last refine step
 // Local patch (gsplat_tartu #98, kernels/densify/FrozenSh0.cu): with
 // frozen_sh0() set, writes the held rows' SH bands 1-3 back to zero.
 void engine_restore_frozen_sh0();

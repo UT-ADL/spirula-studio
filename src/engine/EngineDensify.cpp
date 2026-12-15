@@ -6,6 +6,7 @@
 #include "engine/EngineState.h"
 #include "core/Env.h"
 #include "core/FrozenRows.h"  // v3: trainable_count
+#include "core/FrozenSplitFloor.h"  // local patch (gsplat_tartu #166)
 
 #include <algorithm>
 #include <cmath>
@@ -251,32 +252,19 @@ static std::vector<int32_t> _frozen_split_select(const std::vector<float>& w, in
     if (!d_sc0) throw std::runtime_error("frozen split: no start block");
     backend::memcpy_sync(sc0.data(), d_sc0, (size_t)n * sizeof(float3), backend::MemcpyKind::DeviceToHost);
     const float min_log = std::log(2.0f * fs.min_width);
-    auto mid_of = [](const float3& v) {
-        // the middle log-scale = the smaller in-plane size (the thin one is the smallest)
-        return std::max(std::min(v.x, v.y), std::min(std::max(v.x, v.y), v.z));
-    };
-    std::vector<std::pair<float, int32_t>> cand;
-    for (int64_t i = 0; i < n; ++i) {
-        const float wi = w[(size_t)i];
-        if (!(std::isfinite(wi) && wi > 0.0f && wi >= bar)) continue;
-        const float mid = mid_of(sc[(size_t)i]);
-        if (!(mid > min_log)) continue;
-        if (!(mid_of(sc0[(size_t)i]) > min_log)) continue;
-        cand.push_back({wi, (int32_t)i});
-    }
-    *cand_out = (int64_t)cand.size();
     int64_t room = std::min<int64_t>(fs.cap - n, engine().max_num_splats - N);
     if (cfg.max_split_fraction < 1.0f)
         room = std::min<int64_t>(room, std::max<int64_t>(1, (int64_t)(cfg.max_split_fraction * (float)n)));
     if (relaxed)  // roaddyn2: the top F of the held rows (count of all held rows, not of the candidates)
         room = std::min<int64_t>(room, (int64_t)std::ceil((double)fs.top_fraction * (double)n));
-    const int64_t K = std::max<int64_t>(0, std::min<int64_t>(room, (int64_t)cand.size()));
-    if (K == 0) return out;
-    std::partial_sort(cand.begin(), cand.begin() + K, cand.end(),
-                      [](const auto& x, const auto& y) { return x.first > y.first || (x.first == y.first && x.second < y.second); });
-    out.reserve((size_t)K);
-    for (int64_t j = 0; j < K; ++j) out.push_back(cand[(size_t)j].second);
-    if (relaxed) *bar_out = cand[(size_t)(K - 1)].first;
+    // Local patch (gsplat_tartu #166): with --frozen-split-floor each held row also has its own
+    // floor (frozen_split_floor_log(), empty without the option = the #98 DR1 rule unchanged).
+    const std::vector<float>& row_log = frozen_split_floor_log();
+    int64_t floored = 0;
+    float lowest = INFINITY;
+    out = frozen_split_floor::pick(w, sc, sc0, n, bar, min_log, &row_log, room, cand_out, &floored, &lowest);
+    if (relaxed && !out.empty()) *bar_out = lowest;
+    if (!row_log.empty()) frozen_split_floor_last_floored() = floored;
     return out;
 }
 
@@ -802,6 +790,9 @@ int engine_densify_step(int step, int max_steps, const DensifyConfig& cfg) {
                          step, (long long)n_held, (long long)K, (long long)frozen_rows(),
                          (long long)cands, bar, (long long)(num_relocated + num_added - K),
                          (long long)(N_now - n_held), (long long)(cur_num_splats + num_added));
+            if (!frozen_split_floor_log().empty())  // local patch (gsplat_tartu #166)
+                std::fprintf(stderr, "[frozen_split_floor] step=%d held_back_by_own_floor=%lld\n", step,
+                             (long long)frozen_split_floor_last_floored());
         }
     }
 
